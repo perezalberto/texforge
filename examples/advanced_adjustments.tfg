@@ -1,0 +1,17 @@
+// Examples for three advanced Substance-style color and histogram adjustments.
+let source = perlin(7, 4, 0.55, 2, 23);
+let positionMap = perlin(3, 3, 0.5, 2, 41);
+let contrastMap = perlin(5, 5, 0.5, 2, 59);
+output(histogramScanNonUniform(source, positionMap, contrastMap, 0.5, 0.5, 0.45, 0.8), { name: "nonuniform_histogram_scan", size: 256 });
+
+let color = gradientMap(source, [
+  [0, pixel(0.08, 0.16, 0.48)],
+  [0.5, pixel(0.12, 0.68, 0.44)],
+  [1, pixel(0.96, 0.76, 0.22)]
+]);
+output(colorToMask(color, pixel(0.12, 0.68, 0.44), 0.18, 0.16), { name: "color_to_mask", size: 256 });
+output(channelMixer(color, [0.4, 0.4, 0.2], [0, 1, 0], [0, 0, 1]), { name: "channel_mixer", size: 256 });
+output(channelMixer(color, [0.2126, 0.7152, 0.0722], [0, 1, 0], [0, 0, 1], true), { name: "channel_mixer_mono", size: 256 });
+output(quantizeColor(color.toRGB(), 5, 7, 4), { name: "quantize_color", size: 256 });
+output(posterize(color.toRGB(), { steps: 5 }), { name: "posterize_compound", size: 256 });
+output(replaceColor(color.toRGB(), { from: pixel(0.12, 0.68, 0.44), to: pixel(0.7, 0.12, 0.08), threshold: 0.18, fade: 0.16 }), { name: "replace_color_compound", size: 256 });

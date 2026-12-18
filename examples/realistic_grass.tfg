@@ -1,0 +1,43 @@
+// Dense stylized grass blades with varied height, lean, color, and soil underneath.
+function grassLayer(bladesX: number, slope: number, seed: number): Gray {
+    return Pixel((u: number, v: number) => {
+        let gridX = (u + v * slope) * bladesX;
+        let cellX = mod(floor(gridX), bladesX);
+        let localX = fract(gridX);
+        let random = fract(sin((cellX + seed) * 127.1 + seed * 311.7) * 43758.5453);
+        let random2 = fract(sin((cellX + seed) * 269.5 + seed * 183.3) * 24634.6345);
+        let phase = random * TAU;
+        let center = 0.5 + (random2 - 0.5) * 0.42 * sin(v * TAU + phase);
+        let width = 0.055 + 0.11 * (0.5 + 0.5 * sin(v * TAU * 3 + phase * 1.7));
+        return 1 - smoothstep(width, width + 0.035, abs(localX - center));
+    });
+}
+
+let broadBlades = grassLayer(25, 0, 5);
+let fineBlades = grassLayer(37, 1, 17);
+let grassMask = clamp(blend(broadBlades, fineBlades, gray(0.72), "add"), 0, 1);
+let colorNoise = perlin(13, 4, 0.56, 2, 91);
+let bladeColors = gradientMap(colorNoise, [
+    [0, rgb(0.055, 0.13, 0.025)],
+    [0.45, rgb(0.13, 0.32, 0.045)],
+    [0.75, rgb(0.31, 0.48, 0.075)],
+    [1, rgb(0.58, 0.62, 0.16)]
+]);
+let soilColor = gradientMap(perlin(9, 3, 0.5, 2, 12), [
+    [0, rgb(0.06, 0.045, 0.022)],
+    [1, rgb(0.19, 0.14, 0.055)]
+]);
+let baseColor = blend(soilColor, bladeColors, grassMask, "normal");
+let height = clamp(grassMask * (0.48 + colorNoise * 0.42) + colorNoise * 0.045, 0, 1);
+let roughness = clamp(0.62 + colorNoise * 0.26, 0.35, 0.96);
+
+let grassMaterial = material({
+    baseColor: baseColor,
+    height: height,
+    normal: normalFromHeight(height, 4.2),
+    roughness: roughness,
+    metallic: gray(0),
+    ambientOcclusion: aoFromHeight(height, 3, 0.9)
+});
+
+output(grassMaterial, { name: "realistic_grass", size: 256 });

@@ -1,0 +1,19 @@
+// Module example: named, default, namespace, and re-exported imports.
+import preset, { defaultSize, radialBands, PatternSet, NamedPattern } from "./modules/patterns.tfg";
+import { oceanMap as colorize, rings, defaultSize as paletteSize } from "./modules/palettes.tfg";
+import * as patterns from "./modules/patterns.tfg";
+
+let set: NamedPattern = new PatternSet("ocean-rings");
+print(set.describe());
+print(preset());
+print(defaultSize);
+
+let bands = radialBands({ cycles: 7, softness: 0.1 });
+let color = colorize(bands);
+output(color, { name: "module_ocean_rings", size: paletteSize });
+
+let helper = patterns.radialBands({ cycles: 3 });
+output(helper, { name: "module_pattern_namespace", size: 96 });
+
+let folded = rings({ cycles: 5 });
+output(folded, { name: "module_reexported_ring", size: 96 });

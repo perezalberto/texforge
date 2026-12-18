@@ -1,0 +1,23 @@
+// Flood Fill labels separated tiles, then derives aligned per-region maps.
+let cells = tileSampler(circle({ radius: 0.30, softness: 0.015 }), 8, 8, 37, 0.12, 0, 0.12, 1);
+let regions = floodFill(cells, 0.5, true);
+output(regions, { name: "flood_fill_labels", size: 256 });
+output(floodFillToRandomGray(regions, 17, 0.15, 0.95), { name: "flood_fill_random_gray", size: 256 });
+output(floodFillToRandomColor(regions, 17), { name: "flood_fill_random_color", size: 256 });
+output(floodFillToPosition(regions, "x"), { name: "flood_fill_position_x", size: 256 });
+output(floodFillToBBoxSize(regions), { name: "flood_fill_bbox_size", size: 256 });
+output(floodFillToGradient(regions, 0, 35, 17), { name: "flood_fill_gradient", size: 256 });
+
+// Signed distance and bevel profiles work on binary masks and wrap by default.
+output(distanceField(cells, 0.5, true), { name: "signed_distance", size: 256 });
+output(bevelSmooth(cells, 0.06, "in", 0.5, 0.65, true), { name: "bevel_smooth", size: 256 });
+
+// Vector maps encode signed displacement around neutral 0.5 in their R and G channels.
+let vectorX = Pixel((u: number, v: number) => 0.5 + 0.18 * sin(v * TAU * 4));
+let vectorY = Pixel((u: number, v: number) => 0.5 + 0.14 * sin(u * TAU * 3));
+let flow = combineRGB(vectorX, vectorY, gray(0.5));
+let source = perlin(8, 4, 0.55, 2, 29);
+output(vectorWarp(source, flow, 0.12), { name: "vector_warp", size: 256 });
+let colorSource = combineRGB(source, 1 - source, source * 0.5);
+output(vectorWarp(colorSource, flow, 0.12), { name: "vector_warp_rgb", size: 256 });
+output(vectorWarp(toRGBA(colorSource, gray(1)), flow, 0.12), { name: "vector_warp_rgba", size: 256 });

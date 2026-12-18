@@ -1,0 +1,21 @@
+// Match expressions select values without chained if/else branches.
+function materialKind(seed: number): string {
+    return match seed {
+        0 => "plain",
+        1 | 2 | 3 => "patterned",
+        _ => "custom"
+    };
+}
+
+print(materialKind(2));
+
+let bands = Pixel((u: number, v: number) => {
+    let cell = floor(u * 5);
+    return match cell {
+        0 => 0.15,
+        1 | 2 => 0.45,
+        3 => 0.75,
+        _ => 0.95
+    };
+});
+output(bands, { name: "match_bands", size: 128 });

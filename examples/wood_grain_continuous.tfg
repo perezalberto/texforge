@@ -1,0 +1,16 @@
+// Continuous, tileable wood grain with growth bands; no board layout or seams.
+let woodConfig = {
+    scale: 5,
+    fiberFrequency: 42,
+    bandFrequency: 4,
+    distortion: 0.035,
+    detail: 0.28,
+    knotStrength: 0.85,
+    knotSize: 0.11,
+    roughness: 0.68,
+    heightStrength: 0.34,
+    normalStrength: 1.8,
+    seed: 211
+};
+output(woodGrainContinuous(woodConfig), { name: "wood_grain_continuous", size: 512 });
+output(woodMaterialContinuous(woodConfig), { name: "wood_material_continuous", size: 512 });

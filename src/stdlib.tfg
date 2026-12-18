@@ -1,0 +1,1658 @@
+// Small, composable 2D patterns built from the Pixel coordinate primitive.
+
+// Read an optional per-function override while preserving positional defaults.
+function configValue(config: any, key: string, fallback: any): any {
+    if (config == null) return fallback;
+    let value = config[key];
+    return value == null ? fallback : value;
+}
+
+function circle(config: { radius?: number, softness?: number } = {}): Gray {
+    let radius = configValue(config, "radius", 0.25);
+    let softness = configValue(config, "softness", 0.01);
+
+    return Pixel((u: number, v: number) => {
+        let dx = u - 0.5;
+        let dy = v - 0.5;
+        let distance = sqrt(dx * dx + dy * dy);
+        return 1 - smoothstep(radius - softness, radius + softness, distance);
+    });
+}
+
+function radialGradient(config: { cx?: number, cy?: number, radius?: number } = {}): Gray {
+    let cx = configValue(config, "cx", 0.5);
+    let cy = configValue(config, "cy", 0.5);
+    let radius = configValue(config, "radius", 0.5);
+
+    return Pixel((u: number, v: number) => {
+        let dx = u - cx;
+        let dy = v - cy;
+        return clamp(1 - sqrt(dx * dx + dy * dy) / max(radius, 0.000001), 0, 1);
+    });
+}
+
+function stripes(config: { frequency?: number, duty?: number, angleDeg?: number } = {}): Gray {
+    let frequency = configValue(config, "frequency", 8);
+    let duty = configValue(config, "duty", 0.5);
+    let angleDeg = configValue(config, "angleDeg", 0);
+
+    return tileablePixel((u: number, v: number) => {
+        let angle = angleDeg * PI / 180;
+        let coordinate = u * cos(angle) + v * sin(angle);
+        return 1 - step(duty, fract(coordinate * frequency));
+    });
+}
+
+function periodicStripes(config: { cyclesU?: number, cyclesV?: number, duty?: number } = {}): Gray {
+    let cyclesU = configValue(config, "cyclesU", 8);
+    let cyclesV = configValue(config, "cyclesV", 0);
+    let duty = configValue(config, "duty", 0.5);
+
+    return Pixel((u: number, v: number) => {
+        return 1 - step(duty, fract(u * cyclesU + v * cyclesV));
+    });
+}
+
+function rings(config: { frequency?: number, softness?: number } = {}): Gray {
+    let frequency = configValue(config, "frequency", 12);
+    let softness = configValue(config, "softness", 0.02);
+
+    return Pixel((u: number, v: number) => {
+        let dx = u - 0.5;
+        let dy = v - 0.5;
+        let band = fract(sqrt(dx * dx + dy * dy) * frequency);
+        return 1 - smoothstep(0.5 - softness, 0.5 + softness, band);
+    });
+}
+
+function checkerPattern(config: { tiles?: number } = {}): Gray {
+    let tiles = configValue(config, "tiles", 8);
+
+    return Pixel((u: number, v: number) => {
+        let x = floor(u * tiles);
+        let y = floor(v * tiles);
+        return mod(x + y, 2);
+    });
+}
+
+function sineWave(config: { frequency?: number, angleDeg?: number } = {}): Gray {
+    let frequency = configValue(config, "frequency", 8);
+    let angleDeg = configValue(config, "angleDeg", 0);
+
+    return tileablePixel((u: number, v: number) => {
+        let angle = angleDeg * PI / 180;
+        let coordinate = u * cos(angle) + v * sin(angle);
+        return 0.5 + 0.5 * sin(coordinate * frequency * TAU);
+    });
+}
+
+function polygon(config: { sides?: number, radius?: number, softness?: number } = {}): Gray {
+    let sides = configValue(config, "sides", 6);
+    let radius = configValue(config, "radius", 0.35);
+    let softness = configValue(config, "softness", 0.005);
+
+    return Pixel((u: number, v: number) => {
+        let dx = u - 0.5;
+        let dy = v - 0.5;
+        let angle = atan2(dy, dx);
+        let sector = TAU / max(sides, 3);
+        let edgeCos = cos(floor(0.5 + angle / sector) * sector - angle);
+        let edgeRadius = radius * cos(PI / max(sides, 3)) / max(edgeCos, 0.000001);
+        return 1 - smoothstep(edgeRadius - softness, edgeRadius + softness, sqrt(dx * dx + dy * dy));
+    });
+}
+
+function star(config: { points?: number, outerRadius?: number, innerRadius?: number, softness?: number } = {}): Gray {
+    let points = configValue(config, "points", 5);
+    let outerRadius = configValue(config, "outerRadius", 0.4);
+    let innerRadius = configValue(config, "innerRadius", 0.2);
+    let softness = configValue(config, "softness", 0.005);
+
+    return Pixel((u: number, v: number) => {
+        let dx = u - 0.5;
+        let dy = v - 0.5;
+        let angle = atan2(dy, dx);
+        let radial = (outerRadius + innerRadius) * 0.5 + (outerRadius - innerRadius) * 0.5 * cos(max(points, 2) * angle);
+        let distance = sqrt(dx * dx + dy * dy);
+        return 1 - smoothstep(radial - softness, radial + softness, distance);
+    });
+}
+
+function highpass(input: Gray, config: { radius?: number } = {}): Gray {
+    let radius = configValue(config, "radius", 4);
+
+    return clamp(input - blur(input, radius) + 0.5, 0, 1);
+}
+
+function posterize(input: RGB, config: { steps?: number } = {}): RGB {
+    let steps = configValue(config, "steps", 6);
+
+    let count = max(2, floor(steps));
+    return quantizeColor(input, count, count, count);
+}
+
+function replaceColor(input: RGB, config: { from?: any, to?: any, threshold?: number, fade?: number } = {}): RGB {
+    let from = configValue(config, "from", pixel(0, 0, 0));
+    let to = configValue(config, "to", pixel(1, 1, 1));
+    let threshold = configValue(config, "threshold", 0.08);
+    let fade = configValue(config, "fade", 0.04);
+
+    let mask = colorToMask(input, from, threshold, fade);
+    return blend(input, to, mask);
+}
+
+// Substance-style compound generators. Their integer-period noise and UV formulas
+// repeat at the texture edges; they are compact building blocks, not pixel-identical clones.
+function clouds(config: { scale?: number, octaves?: number, persistence?: number, seed?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 6);
+    let octaves = configValue(config, "octaves", 5);
+    let persistence = configValue(config, "persistence", 0.55);
+    let seed = configValue(config, "seed", 42);
+
+    let field = fbm(scale, octaves, persistence, 2, seed);
+    return levels(field, 0.16, 0.84, 1, 0, 1);
+}
+
+function fractalSum(config: { scale?: number, minLevel?: number, maxLevel?: number, roughness?: number, contrastAmount?: number, opacity?: number, seed?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 4);
+    let minLevel = configValue(config, "minLevel", 0);
+    let maxLevel = configValue(config, "maxLevel", 5);
+    let roughness = configValue(config, "roughness", 0.55);
+    let contrastAmount = configValue(config, "contrastAmount", 1.2);
+    let opacity = configValue(config, "opacity", 1);
+    let seed = configValue(config, "seed", 137);
+
+    let baseScale = max(1, floor(scale));
+    let first = clamp(floor(minLevel), 0, 8);
+    let last = clamp(floor(maxLevel), first, 10);
+    let octaveCount = last - first + 1;
+    let field = fbm(baseScale * pow(2, first), octaveCount, clamp(roughness, 0, 0.95), 2, seed);
+    let adjusted = contrast(field, max(0, contrastAmount), 0.5);
+    return clamp(0.5 + (adjusted - 0.5) * clamp(opacity, 0, 1), 0, 1);
+}
+
+function gaussianSpots(config: { scale?: number, spotSize?: number, seed?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 9);
+    let spotSize = configValue(config, "spotSize", 0.42);
+    let seed = configValue(config, "seed", 149);
+
+    let cells = max(2, floor(scale));
+    let distance = voronoi(cells, 0.88, "f1", seed);
+    let variation = fbm(cells * 2, 3, 0.5, 2, seed + 17);
+    let radius = max(0.015, spotSize) * (0.72 + variation * 0.56);
+    let normalized = distance / radius;
+    let gaussian = 1 / (1 + normalized * normalized);
+    return clamp((gaussian - 0.12) / 0.88, 0, 1);
+}
+
+function grunge(config: { scale?: number, seed?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 8);
+    let seed = configValue(config, "seed", 73);
+
+    let broad = fbm(scale, 5, 0.58, 2, seed);
+    let cells = voronoi(scale * 2, 0.92, "edge", seed + 17);
+    let fine = perlin(scale * 4, 3, 0.48, 2, seed + 31);
+    let combined = broad * 0.5 + cells * 0.28 + fine * 0.22;
+    return levels(combined, 0.2, 0.8, 1, 0, 1);
+}
+
+function bwSpots(config: { scale?: number, coverage?: number, seed?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 10);
+    let coverage = configValue(config, "coverage", 0.48);
+    let seed = configValue(config, "seed", 101);
+
+    let cells = max(2, floor(scale));
+    let distance = voronoi(cells, 0.9, "f1", seed);
+    let breakup = fbm(cells * 2, 4, 0.52, 2, seed + 19);
+    let warped = warp(distance, breakup, 0.035);
+    let threshold = 0.2 + clamp(coverage, 0, 1) * 0.36;
+    let spots = histogramScanNonUniform(warped, breakup, 1 - breakup, threshold, 0.78, 0.16, 0.24);
+    return 1 - spots;
+}
+
+function dirtNoise(config: { scale?: number, roughness?: number, seed?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 7);
+    let roughness = configValue(config, "roughness", 0.55);
+    let seed = configValue(config, "seed", 113);
+
+    let cells = max(2, floor(scale));
+    let broad = fbm(cells, 5, clamp(roughness, 0.1, 0.9), 2, seed);
+    let grains = voronoi(cells * 2, 0.92, "edge", seed + 23);
+    let fine = perlin(cells * 4, 3, 0.48, 2, seed + 41);
+    let mixed = broad * 0.5 + (1 - grains) * 0.3 + fine * 0.2;
+    return levels(mixed, 0.24, 0.78, 1, 0, 1);
+}
+
+function cellsPattern(config: { scale?: number, cellSize?: number, disorder?: number, seed?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 8);
+    let cellSize = configValue(config, "cellSize", 0.82);
+    let disorder = configValue(config, "disorder", 0.55);
+    let seed = configValue(config, "seed", 127);
+
+    let cells = max(2, floor(scale));
+    let size = clamp(cellSize, 0.1, 1);
+    let jitter = clamp(disorder, 0, 1);
+    return tileSampler(circle({ radius: 0.34, softness: 0.025 }), cells, cells, seed, jitter, 1, jitter, size, 0, 1);
+}
+
+function grungeSpots(config: { scale?: number, coverage?: number, seed?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 12);
+    let coverage = configValue(config, "coverage", 0.48);
+    let seed = configValue(config, "seed", 91);
+
+    let distance = voronoi(scale, 0.9, "f1", seed);
+    let breakup = fbm(scale * 2, 4, 0.52, 2, seed + 29);
+    let warped = warp(distance, breakup, 0.045);
+    let threshold = 0.12 + clamp(coverage, 0, 1) * 0.22;
+    let scan = histogramScanNonUniform(warped, breakup, 1 - breakup, threshold + 0.04, 0.84, 0.18, 0.24);
+    return clamp((1 - scan) * (0.72 + breakup * 0.28), 0, 1);
+}
+
+function weave(config: { columns?: number, rows?: number, threadWidth?: number, softness?: number } = {}): Gray {
+    let columns = configValue(config, "columns", 12);
+    let rows = configValue(config, "rows", 12);
+    let threadWidth = configValue(config, "threadWidth", 0.42);
+    let softness = configValue(config, "softness", 0.06);
+
+    // Even tile counts preserve the alternating over-under crossing at both seams.
+    let cols = max(2, floor(columns / 2) * 2);
+    let rowCount = max(2, floor(rows / 2) * 2);
+    return Pixel((u: number, v: number) => {
+        let localX = fract(u * cols);
+        let localY = fract(v * rowCount);
+        let crossing = mod(floor(u * cols) + floor(v * rowCount), 2);
+        let halfWidth = clamp(threadWidth, 0.08, 0.9) * 0.5;
+        let feather = max(softness, 0.001);
+        let warpThread = 1 - smoothstep(halfWidth, halfWidth + feather, abs(localX - 0.5));
+        let weftThread = 1 - smoothstep(halfWidth, halfWidth + feather, abs(localY - 0.5));
+        let warpHeight = warpThread * (0.62 + crossing * 0.38);
+        let weftHeight = weftThread * (1 - crossing * 0.38);
+        return max(warpHeight, weftHeight);
+    });
+}
+
+function woodGrain(config: { boardsX?: number, boardsY?: number, fibers?: number, seed?: number } = {}): Gray {
+    let boardsX = configValue(config, "boardsX", 4);
+    let boardsY = configValue(config, "boardsY", 12);
+    let fibers = configValue(config, "fibers", 6);
+    let seed = configValue(config, "seed", 19);
+
+    return Pixel((u: number, v: number) => {
+        let columns = max(1, floor(boardsX));
+        let rows = max(1, floor(boardsY));
+        let row = mod(floor(v * rows), rows);
+        let boardU = u * columns;
+        let column = mod(floor(boardU), columns);
+        let localU = fract(boardU);
+        let localV = fract(v * rows);
+        let boardHash = fract(sin(column * 127.1 + row * 311.7 + seed) * 43758.5453);
+        let knotX = 0.18 + fract(sin(column * 269.5 + row * 183.3 + seed * 2) * 24634.6345) * 0.64;
+        let knotY = 0.3 + fract(sin(column * 419.2 + row * 371.9 + seed * 3) * 15731.7431) * 0.4;
+        let hasKnot = step(0.76, boardHash);
+        let dx = sin((localU - knotX) * PI) / PI;
+        let dy = sin((localV - knotY) * PI) / PI;
+        let knotDistance = sqrt(pow(dx / 0.17, 2) + pow(dy / 0.075, 2));
+        let knotFade = (1 - smoothstep(0.55, 1.65, knotDistance)) * hasKnot;
+        // Blend the board's longitudinal fibers into the knot's oval growth rings.
+        let ringCoordinate = knotY + (knotDistance - 0.45) * 0.085;
+        let arcX = sin((localU - knotX) * PI) / PI;
+        let arcY = sin((localV - 0.5) * PI) / PI;
+        let annualRadius = sqrt(pow(arcX * 1.35, 2) + pow(arcY * 10, 2));
+        let annualRings = 0.5 + 0.5 * cos(annualRadius * TAU * 2.3 + boardHash * 0.7);
+        let flowCoordinate = localV
+            + sin(localU * TAU + boardHash * TAU) * 0.023
+            + sin(localU * TAU * 2 + row * 0.73 + column * 2.2) * 0.011
+            + sin(localU * TAU * 5 + row * 1.9 + boardHash * TAU) * 0.004;
+        let grainCoordinate = flowCoordinate * (1 - knotFade) + ringCoordinate * knotFade
+            + (annualRings - 0.5) * 0.018;
+        let fiberCount = max(2, floor(fibers * (0.82 + boardHash * 0.34)));
+        let phase = grainCoordinate * TAU * fiberCount
+            + sin(localU * TAU + boardHash * TAU) * 0.62
+            + sin(localU * TAU * 3 + row * 0.73 + column * 2.2) * 0.25
+            + sin(localU * TAU * 11 + row * 1.9 + boardHash * TAU) * 0.075;
+        let broadFibers = 0.5 + 0.5 * cos(phase);
+        let fineFibers = 0.5 + 0.5 * cos(grainCoordinate * TAU * (fiberCount * 3) + phase * 0.08);
+        let knotRings = 0.5 + 0.5 * cos(knotDistance * TAU * 4.2 + sin(localU * TAU * 9) * 0.16);
+        let darkKnotCenter = (1 - smoothstep(0.08, 0.34, knotDistance)) * hasKnot;
+        let knotGrain = knotRings * 0.66 + broadFibers * 0.34 - darkKnotCenter * 0.3;
+        let fiberWood = pow(broadFibers, 1.25) * 0.67 + fineFibers * 0.16 + annualRings * 0.12 + boardHash * 0.035;
+        return clamp(fiberWood * (1 - knotFade) + knotGrain * knotFade, 0, 1);
+    });
+}
+
+function woodGrainContinuous(config: { scale?: number, fiberFrequency?: number, bandFrequency?: number, distortion?: number, detail?: number, knotStrength?: number, knotSize?: number, seed?: number } = {}): Gray {
+    let scale = max(2, floor(configValue(config, "scale", 5)));
+    let fiberFrequency = max(4, floor(configValue(config, "fiberFrequency", 42)));
+    let bandFrequency = max(1, floor(configValue(config, "bandFrequency", 4)));
+    let distortion = clamp(configValue(config, "distortion", 0.035), 0, 0.12);
+    let detail = clamp(configValue(config, "detail", 0.28), 0, 1);
+    let knotStrength = clamp(configValue(config, "knotStrength", 0.78), 0, 1);
+    let knotSize = clamp(configValue(config, "knotSize", 0.11), 0.035, 0.3);
+    let seed = configValue(config, "seed", 211);
+
+    let broad = fbm(scale, 5, 0.58, 2, seed);
+    let fine = perlin(scale * 4, 4, 0.48, 2, seed + 17);
+    let fibersField = Pixel((u: number, v: number) => {
+        // Fibers run along U. Growth lines and knots share one warped phase field.
+        let broadBend = sin(u * TAU * 2 + seed * 0.73) * 0.009
+            + sin(u * TAU * 5 + seed * 1.17) * 0.0035;
+        let fineBend = sin(u * TAU * 13 + v * TAU * 2 + seed * 0.31) * 0.0012;
+        let baseCoordinate = v + broadBend + fineBend;
+        let knotU = 0.2 + fract(sin(seed * 127.1) * 43758.5453) * 0.6;
+        let knotV = 0.2 + fract(sin(seed * 311.7 + 17) * 24634.6345) * 0.6;
+        let annualX = sin((u - 0.5) * PI) / PI;
+        let annualY = sin((v - 0.5) * PI) / PI;
+        let annualRadius = sqrt(pow(annualX * 1.25, 2) + pow(annualY * 11, 2));
+        let annualRings = 0.5 + 0.5 * cos(annualRadius * TAU * 2.5 + sin(u * TAU * 3 + seed) * 0.12);
+        let dx = sin((u - knotU) * PI) / PI;
+        let dy = sin((v - knotV) * PI) / PI;
+        let knotDistance = sqrt(pow(dx / (knotSize * 1.6), 2) + pow(dy / (knotSize * 0.72), 2));
+        let knotMask = (1 - smoothstep(0.55, 1.7, knotDistance)) * knotStrength;
+        let ringCoordinate = knotV + (knotDistance - 0.45) * knotSize * 0.68;
+        let grainCoordinate = baseCoordinate * (1 - knotMask) + ringCoordinate * knotMask
+            + (annualRings - 0.5) * 0.012;
+        let phase = grainCoordinate * fiberFrequency * TAU
+            + sin(u * TAU * 3 + seed) * 0.12
+            + sin(u * TAU * 9 + seed * 0.43) * 0.045;
+        let fineFibers = 0.5 + 0.5 * cos(grainCoordinate * fiberFrequency * TAU * 2.7 + phase * 0.08);
+        let growthBands = 0.5 + 0.5 * cos(grainCoordinate * bandFrequency * TAU);
+        let knotRings = 0.5 + 0.5 * cos(knotDistance * TAU * 4.4 + sin(u * TAU * 7) * 0.13);
+        let knotCenter = 1 - smoothstep(0.05, 0.32, knotDistance);
+        let fibers = 0.54 + (0.5 + 0.5 * cos(phase) - 0.5) * 0.36
+            + (fineFibers - 0.5) * detail * 0.24
+            + (growthBands - 0.5) * 0.08 + (annualRings - 0.5) * 0.22;
+        return clamp(fibers * (1 - knotMask) + (knotRings * 0.72 + fibers * 0.28 - knotCenter * 0.2) * knotMask, 0, 1);
+    });
+    let warpedFibers = warp(fibersField, broad, distortion);
+    let detailedFibers = warp(warpedFibers, fine, distortion * 0.24);
+    return clamp(detailedFibers * 0.96 + broad * 0.025 + fine * detail * 0.015, 0, 1);
+}
+
+function woodMaterialContinuous(config: { scale?: number, fiberFrequency?: number, bandFrequency?: number, distortion?: number, detail?: number, knotStrength?: number, knotSize?: number, roughness?: number, heightStrength?: number, normalStrength?: number, seed?: number } = {}): Material {
+    let scale = configValue(config, "scale", 5);
+    let fiberFrequency = configValue(config, "fiberFrequency", 42);
+    let bandFrequency = configValue(config, "bandFrequency", 4);
+    let distortion = configValue(config, "distortion", 0.035);
+    let detail = configValue(config, "detail", 0.28);
+    let knotStrength = configValue(config, "knotStrength", 0.78);
+    let knotSize = configValue(config, "knotSize", 0.11);
+    let roughnessBase = clamp(configValue(config, "roughness", 0.68), 0, 1);
+    let heightStrength = clamp(configValue(config, "heightStrength", 0.34), 0, 1);
+    let normalStrength = max(0, configValue(config, "normalStrength", 1.8));
+    let seed = configValue(config, "seed", 211);
+    let grain = woodGrainContinuous({
+        scale: scale,
+        fiberFrequency: fiberFrequency,
+        bandFrequency: bandFrequency,
+        distortion: distortion,
+        detail: detail,
+        knotStrength: knotStrength,
+        knotSize: knotSize,
+        seed: seed
+    });
+    let height = clamp(0.42 + (grain - 0.5) * heightStrength, 0, 1);
+    let baseColor = gradientMap(grain, [
+        [0, pixel(0.16, 0.065, 0.027)],
+        [0.28, pixel(0.28, 0.13, 0.055)],
+        [0.5, pixel(0.43, 0.235, 0.105)],
+        [0.72, pixel(0.59, 0.37, 0.19)],
+        [1, pixel(0.72, 0.51, 0.30)]
+    ]);
+    let roughness = clamp(roughnessBase + (0.5 - grain) * 0.14, 0.32, 0.94);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(0),
+        ambientOcclusion: aoFromHeight(height, 3, 0.55)
+    });
+}
+
+function fibers(config: { count?: number, softness?: number, seed?: number } = {}): Gray {
+    let count = configValue(config, "count", 18);
+    let softness = configValue(config, "softness", 0.12);
+    let seed = configValue(config, "seed", 7);
+
+    let cycles = max(2, floor(count));
+    return Pixel((u: number, v: number) => {
+        let bend = sin(u * TAU * 3 + sin(u * TAU * 7 + seed) * 0.4) * 0.025
+            + sin(u * TAU * 11 + seed * 0.7) * 0.008;
+        let phase = (v + bend) * TAU * cycles + sin(u * TAU * cycles + seed) * 0.18;
+        let strands = 0.5 + 0.5 * cos(phase);
+        return 1 - smoothstep(softness, softness + 0.12, abs(strands - 0.5));
+    });
+}
+
+function scratches(config: { count?: number, width?: number, seed?: number, orientationRandom?: number, density?: number } = {}): Gray {
+    let count = configValue(config, "count", 10);
+    let width = configValue(config, "width", 0.045);
+    let seed = configValue(config, "seed", 29);
+    let orientationRandom = configValue(config, "orientationRandom", 0.45);
+    let density = configValue(config, "density", 0.62);
+
+    let cells = max(2, floor(count));
+    return Pixel((u: number, v: number) => {
+        let cellX = mod(floor(u * cells), cells);
+        let cellY = mod(floor(v * cells), cells);
+        let localX = fract(u * cells);
+        let localY = fract(v * cells);
+        let randomX = fract(sin(cellX * 127.1 + cellY * 311.7 + seed) * 43758.5453);
+        let randomY = fract(sin(cellX * 269.5 + cellY * 183.3 + seed * 2) * 24634.6345);
+        let randomLength = fract(sin(cellX * 419.2 + cellY * 371.9 + seed * 3) * 15731.7431);
+        let randomAngle = fract(sin(cellX * 73.7 + cellY * 159.3 + seed * 5) * 19642.349);
+        let randomDensity = fract(sin(cellX * 151.9 + cellY * 83.1 + seed * 7) * 29471.137);
+        let orientation = step(1 - clamp(orientationRandom, 0, 1), randomAngle);
+        let across = localX * (1 - orientation) + localY * orientation;
+        let along = localY * (1 - orientation) + localX * orientation;
+        let start = randomY * 0.68;
+        let length = 0.18 + randomLength * 0.78;
+        let tip = min(0.12, length * 0.25);
+        let active = step(1 - clamp(density, 0, 1), randomDensity)
+            * smoothstep(start, start + tip, along)
+            * (1 - smoothstep(start + length - tip, start + length, along));
+        let slope = (randomLength - 0.5) * 0.22;
+        let center = 0.2 + randomX * 0.6 + (along - start) * slope;
+        let line = 1 - smoothstep(width * 0.25, max(width * 0.55, 0.001), abs(across - center));
+        return line * active;
+    });
+}
+
+function directionalScratches(config: { count?: number, width?: number, directionU?: number, directionV?: number, seed?: number } = {}): Gray {
+    let count = configValue(config, "count", 14);
+    let width = configValue(config, "width", 0.035);
+    let directionU = configValue(config, "directionU", 0);
+    let directionV = configValue(config, "directionV", 1);
+    let seed = configValue(config, "seed", 43);
+
+    let bands = max(2, floor(count * 0.6));
+    let segments = max(2, floor(count * 0.35));
+    let du = floor(directionU);
+    let dv = floor(directionV);
+    return Pixel((u: number, v: number) => {
+        // Integer direction vectors make the rotated lattice repeat on both UV seams.
+        let along = u * du + v * dv;
+        let across = u * dv - v * du;
+        let acrossCell = floor(across * bands);
+        let segmentCell = floor(along * segments);
+        let acrossLocal = fract(across * bands);
+        let alongLocal = fract(along * segments);
+        let hash = fract(sin(acrossCell * 127.1 + segmentCell * 311.7 + seed) * 43758.5453);
+        let start = fract(sin(acrossCell * 269.5 + segmentCell * 183.3 + seed * 2) * 24634.6345) * 0.28;
+        let length = 0.48 + fract(sin(acrossCell * 419.2 + segmentCell * 371.9 + seed * 3) * 15731.7431) * 0.5;
+        let center = 0.22 + fract(sin(acrossCell * 73.7 + seed * 5) * 19642.349) * 0.56;
+        let active = step(0.22, hash) * step(start, alongLocal) * (1 - step(start + length, alongLocal));
+        let line = 1 - smoothstep(max(width, 0.001) * 0.5, max(width, 0.001), abs(acrossLocal - center));
+        return line * active;
+    });
+}
+
+function cracks(config: { scale?: number, width?: number, seed?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 9);
+    let width = configValue(config, "width", 0.085);
+    let seed = configValue(config, "seed", 53);
+
+    let edges = voronoi(scale, 0.96, "edge", seed);
+    let breakup = fbm(scale * 2, 4, 0.52, 2, seed + 11);
+    let crackLines = 1 - smoothstep(width * 0.35, max(width, 0.001), edges);
+    return clamp(crackLines * (0.58 + breakup * 0.42), 0, 1);
+}
+
+function grungeScratches(config: { scale?: number, amount?: number, seed?: number, longCount?: number, fineCount?: number, longWidth?: number, fineWidth?: number, longOrientationRandom?: number, fineOrientationRandom?: number, longDensity?: number, fineDensity?: number, fractalWeight?: number, grungeWeight?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 8);
+    let amount = configValue(config, "amount", 0.4);
+    let seed = configValue(config, "seed", 157);
+
+    let cells = max(2, floor(scale));
+    let cloudBase = fractalSum({ scale: cells, minLevel: 0, maxLevel: 4, roughness: 0.62, contrastAmount: 1.25, opacity: 0.82, seed: seed });
+    let grungeBase = grunge({ scale: cells, seed: seed + 7 });
+    let fractalWeight = clamp(configValue(config, "fractalWeight", 0.72), 0, 1);
+    let grungeWeight = clamp(configValue(config, "grungeWeight", 0.28), 0, 1);
+    let base = cloudBase * fractalWeight + grungeBase * grungeWeight;
+    let longCount = configValue(config, "longCount", max(3, floor(cells * 0.75)));
+    let fineCount = configValue(config, "fineCount", cells * 2);
+    let longWidth = configValue(config, "longWidth", 0.055);
+    let fineWidth = configValue(config, "fineWidth", 0.022);
+    let longOrientation = configValue(config, "longOrientationRandom", 0.72);
+    let fineOrientation = configValue(config, "fineOrientationRandom", 0.9);
+    let longDensity = configValue(config, "longDensity", 0.42);
+    let fineDensity = configValue(config, "fineDensity", 0.58);
+    let long = scratches({ count: longCount, width: longWidth, seed: seed + 13, orientationRandom: longOrientation, density: longDensity });
+    let fine = scratches({ count: fineCount, width: fineWidth, seed: seed + 29, orientationRandom: fineOrientation, density: fineDensity });
+    let scratchesMap = clamp(long * 0.9 + fine * 0.32, 0, 1);
+    let worn = base * (1 - scratchesMap * clamp(amount, 0, 1)) + scratchesMap * 0.04;
+    return levels(worn, 0.12, 0.88, 1, 0, 1);
+}
+
+function tileRandom(pattern: Gray, config: { columns?: number, rows?: number, seed?: number, disorder?: number } = {}): Gray {
+    let columns = configValue(config, "columns", 8);
+    let rows = configValue(config, "rows", 8);
+    let seed = configValue(config, "seed", 31);
+    let disorder = configValue(config, "disorder", 0.65);
+
+    let amount = clamp(disorder, 0, 1);
+    return tileSampler(pattern, columns, rows, seed, amount, 1, amount, 1, 0, 1);
+}
+
+function masonry(config: { columns?: number, rows?: number, joint?: number, bevel?: number, offset?: number, seed?: number } = {}): Gray {
+    let columns = configValue(config, "columns", 6);
+    let rows = configValue(config, "rows", 4);
+    let joint = configValue(config, "joint", 0.035);
+    let bevel = configValue(config, "bevel", 0.06);
+    let offset = configValue(config, "offset", 0.5);
+    let seed = configValue(config, "seed", 11);
+
+    let wall = brick(columns, rows, joint, joint * 0.9, bevel, offset, seed);
+    let wear = fbm(max(columns, rows) * 2, 4, 0.52, 2, seed + 23);
+    return clamp(warp(wall, wear, 0.018), 0, 1);
+}
+
+function stoneTiles(config: { scale?: number, gap?: number, bevel?: number, seed?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 11);
+    let gap = configValue(config, "gap", 0.06);
+    let bevel = configValue(config, "bevel", 0.035);
+    let seed = configValue(config, "seed", 17);
+
+    let edges = voronoi(scale, 0.94, "edge", seed);
+    let breakup = fbm(scale * 2, 4, 0.5, 2, seed + 13);
+    let chippedEdges = warp(edges, breakup, 0.025);
+    return smoothstep(gap, gap + max(bevel, 0.001), chippedEdges);
+}
+
+function concrete(config: { scale?: number, detail?: number, seed?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 7);
+    let detail = configValue(config, "detail", 0.35);
+    let seed = configValue(config, "seed", 37);
+
+    let broad = fbm(scale, 5, 0.58, 2, seed);
+    let fine = perlin(scale * 4, 4, 0.48, 2, seed + 19);
+    let pores = grungeSpots({ scale: scale * 2, coverage: 0.42, seed: seed + 41 });
+    let scratchesMap = scratches({ count: max(4, floor(scale)), width: 0.035, seed: seed + 67 });
+    return clamp(broad * 0.46 + fine * 0.24 + pores * 0.2 + scratchesMap * detail * 0.1, 0, 1);
+}
+
+function waterRipples(config: { cyclesU?: number, cyclesV?: number, distortion?: number, seed?: number } = {}): Gray {
+    let cyclesU = configValue(config, "cyclesU", 8);
+    let cyclesV = configValue(config, "cyclesV", 5);
+    let distortion = configValue(config, "distortion", 0.08);
+    let seed = configValue(config, "seed", 61);
+
+    let wave = Pixel((u: number, v: number) => {
+        let phase = (u * floor(cyclesU) + v * floor(cyclesV)) * TAU;
+        return 0.5 + 0.5 * sin(phase);
+    });
+    let flow = fbm(max(2, floor(cyclesU)), 4, 0.52, 2, seed);
+    return clamp(warp(wave, flow, distortion), 0, 1);
+}
+
+function rustMask(config: { scale?: number, coverage?: number, seed?: number } = {}): Gray {
+    let scale = configValue(config, "scale", 8);
+    let coverage = configValue(config, "coverage", 0.52);
+    let seed = configValue(config, "seed", 83);
+
+    let cells = max(2, floor(scale));
+    let broad = fbm(max(2, floor(cells * 0.5)), 5, 0.57, 2, seed);
+    let grain = fbm(cells * 2, 4, 0.54, 2, seed + 17);
+    let pits = voronoi(cells * 3, 0.94, "edge", seed + 31);
+    let threshold = 0.42 + clamp(coverage, 0, 1) * 0.2;
+    let islands = histogramScanNonUniform(broad, grain, 1 - pits, threshold, 0.76, 0.3, 0.22);
+    let freckles = grungeSpots({ scale: cells * 2, coverage: coverage, seed: seed + 53 });
+    return clamp(islands * 0.84 + freckles * grain * 0.16, 0, 1);
+}
+
+function rustColor(config: { scale?: number, seed?: number } = {}): RGBA {
+    let scale = configValue(config, "scale", 8);
+    let seed = configValue(config, "seed", 83);
+
+    let rust = rustMask({ scale: scale, coverage: 0.52, seed: seed });
+    let variation = fbm(scale * 2, 3, 0.5, 2, seed + 47);
+    let tone = clamp(rust * 0.82 + variation * 0.18, 0, 1);
+    return gradientMap(tone, [
+        [0, pixel(0.12, 0.16, 0.17)],
+        [0.38, pixel(0.27, 0.22, 0.17)],
+        [0.62, pixel(0.48, 0.19, 0.08)],
+        [1, pixel(0.72, 0.34, 0.12)]
+    ]);
+}
+
+function rustMaterial(config: { scale?: number, seed?: number } = {}): Material {
+    let scale = configValue(config, "scale", 8);
+    let seed = configValue(config, "seed", 83);
+
+    let rust = rustMask({ scale: scale, coverage: 0.52, seed: seed });
+    let grain = fbm(scale * 3, 4, 0.54, 2, seed + 17);
+    let height = clamp(rust * 0.62 + grain * 0.18, 0, 1);
+    let roughness = clamp(0.28 + rust * 0.58 + grain * 0.14, 0, 1);
+    let metallic = clamp(0.92 - rust * 0.78, 0, 1);
+    return material({
+        baseColor: rustColor({ scale: scale, seed: seed }),
+        height: height,
+        normal: normalFromHeight(height, 2.2),
+        roughness: roughness,
+        metallic: metallic,
+        ambientOcclusion: aoFromHeight(height, 3, 0.6)
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Extended substance-inspired generators, color adjustments, and FX filters.
+// Controls live in one final typed config object, matching the stdlib style.
+// ---------------------------------------------------------------------------
+
+function ellipse(config: { radiusX?: number, radiusY?: number, softness?: number } = {}): Gray {
+    let radiusX = max(configValue(config, "radiusX", 0.3), 0.001);
+    let radiusY = max(configValue(config, "radiusY", 0.2), 0.001);
+    let softness = max(configValue(config, "softness", 0.01), 0.0001);
+
+    return Pixel((u: number, v: number) => {
+        let dx = (u - 0.5) / radiusX;
+        let dy = (v - 0.5) / radiusY;
+        let distance = sqrt(dx * dx + dy * dy);
+        return 1 - smoothstep(1 - softness * 4, 1 + softness * 4, distance);
+    });
+}
+
+function rectangle(config: { width?: number, height?: number, softness?: number } = {}): Gray {
+    let width = clamp(configValue(config, "width", 0.5), 0.001, 1);
+    let height = clamp(configValue(config, "height", 0.35), 0.001, 1);
+    let softness = max(configValue(config, "softness", 0.005), 0.0001);
+
+    return Pixel((u: number, v: number) => {
+        let dx = abs(u - 0.5) - width * 0.5;
+        let dy = abs(v - 0.5) - height * 0.5;
+        let outside = sqrt(pow(max(dx, 0), 2) + pow(max(dy, 0), 2));
+        let inside = min(max(dx, dy), 0);
+        return 1 - smoothstep(-softness, softness, outside + inside);
+    });
+}
+
+function roundedRectangle(config: { width?: number, height?: number, radius?: number, softness?: number } = {}): Gray {
+    let width = clamp(configValue(config, "width", 0.55), 0.001, 1);
+    let height = clamp(configValue(config, "height", 0.4), 0.001, 1);
+    let corner = clamp(configValue(config, "radius", 0.08), 0, min(width, height) * 0.5);
+    let softness = max(configValue(config, "softness", 0.005), 0.0001);
+    let halfW = width * 0.5 - corner;
+    let halfH = height * 0.5 - corner;
+
+    return Pixel((u: number, v: number) => {
+        let qx = abs(u - 0.5) - halfW;
+        let qy = abs(v - 0.5) - halfH;
+        let outside = sqrt(pow(max(qx, 0), 2) + pow(max(qy, 0), 2));
+        let inside = min(max(qx, qy), 0);
+        return 1 - smoothstep(-softness, softness, outside + inside - corner);
+    });
+}
+
+function arc(config: { radius?: number, thickness?: number, startDeg?: number, sweepDeg?: number, softness?: number } = {}): Gray {
+    let radius = max(configValue(config, "radius", 0.32), 0.001);
+    let thickness = max(configValue(config, "thickness", 0.08), 0.001);
+    let startDeg = configValue(config, "startDeg", 0);
+    let sweepDeg = clamp(configValue(config, "sweepDeg", 180), 0, 360);
+    let softness = max(configValue(config, "softness", 0.005), 0.0001);
+    let start = startDeg * PI / 180;
+    let sweep = sweepDeg * PI / 180;
+
+    return Pixel((u: number, v: number) => {
+        let dx = u - 0.5;
+        let dy = v - 0.5;
+        let distance = sqrt(dx * dx + dy * dy);
+        let angle = mod(atan2(dy, dx) - start, TAU);
+        let sector = (1 - smoothstep(sweep - softness, sweep + softness, angle))
+            * step(0.0001, angle + softness);
+        let halfBand = thickness * 0.5;
+        let band = 1 - smoothstep(halfBand, halfBand + softness, abs(distance - radius));
+        return band * sector;
+    });
+}
+
+function line(config: { angleDeg?: number, length?: number, width?: number, softness?: number } = {}): Gray {
+    let angleDeg = configValue(config, "angleDeg", 35);
+    let length = clamp(configValue(config, "length", 0.6), 0.001, 2);
+    let width = max(configValue(config, "width", 0.05), 0.001);
+    let softness = max(configValue(config, "softness", 0.005), 0.0001);
+    let angle = angleDeg * PI / 180;
+    let cosA = cos(angle);
+    let sinA = sin(angle);
+
+    return Pixel((u: number, v: number) => {
+        let dx = u - 0.5;
+        let dy = v - 0.5;
+        let along = dx * cosA + dy * sinA;
+        let across = -dx * sinA + dy * cosA;
+        let cap = 1 - smoothstep(length * 0.5, length * 0.5 + softness, abs(along));
+        let body = 1 - smoothstep(width * 0.5, width * 0.5 + softness, abs(across));
+        return cap * body;
+    });
+}
+
+function ridgedNoise(config: { scale?: number, octaves?: number, roughness?: number, seed?: number } = {}): Gray {
+    let scale = max(2, floor(configValue(config, "scale", 6)));
+    let octaves = max(1, floor(configValue(config, "octaves", 5)));
+    let roughness = clamp(configValue(config, "roughness", 0.55), 0, 0.95);
+    let seed = configValue(config, "seed", 181);
+
+    let field = fbm(scale, octaves, roughness, 2, seed);
+    let ridges = 1 - abs(field * 2 - 1);
+    return levels(ridges * ridges, 0.12, 0.82, 1, 0, 1);
+}
+
+function turbulence(config: { scale?: number, octaves?: number, roughness?: number, seed?: number } = {}): Gray {
+    let scale = max(2, floor(configValue(config, "scale", 6)));
+    let octaves = max(1, floor(configValue(config, "octaves", 5)));
+    let roughness = clamp(configValue(config, "roughness", 0.55), 0, 0.95);
+    let seed = configValue(config, "seed", 193);
+
+    let field = fbm(scale, octaves, roughness, 2, seed);
+    let folds = abs(field * 2 - 1);
+    return levels(folds, 0.05, 0.75, 1, 0, 1);
+}
+
+function dissolve(base: any, top: any, config: { seed?: number, amount?: number } = {}): any {
+    let seed = configValue(config, "seed", 23);
+    let amount = clamp(configValue(config, "amount", 0.5), 0, 1);
+    let noise = whiteNoise(seed);
+    let mask = threshold(noise, 1 - amount);
+    return blend(base, top, mask);
+}
+
+function swirl(input: any, config: { strength?: number, radius?: number, centerX?: number, centerY?: number } = {}): any {
+    let strength = configValue(config, "strength", 2.5);
+    let radius = max(configValue(config, "radius", 0.45), 0.001);
+    let centerX = configValue(config, "centerX", 0.5);
+    let centerY = configValue(config, "centerY", 0.5);
+
+    let vectorMap = shaderRGB((u: number, v: number) => {
+        let dx = u - centerX;
+        let dy = v - centerY;
+        let distance = sqrt(dx * dx + dy * dy);
+        let falloff = 1 - smoothstep(0, radius, distance);
+        let angle = strength * falloff;
+        let cosA = cos(angle);
+        let sinA = sin(angle);
+        let rotatedX = dx * cosA - dy * sinA;
+        let rotatedY = dx * sinA + dy * cosA;
+        let offsetX = clamp(0.5 + (rotatedX - dx), 0, 1);
+        let offsetY = clamp(0.5 + (rotatedY - dy), 0, 1);
+        return rgb(offsetX, offsetY, 0.5);
+    });
+    return vectorWarp(input, vectorMap, 1);
+}
+
+function glow(input: Gray, config: { radius?: number, intensity?: number } = {}): Gray {
+    let radius = max(configValue(config, "radius", 8), 0);
+    let intensity = clamp(configValue(config, "intensity", 0.75), 0, 1);
+    let halo = blur(input, radius);
+    return clamp(input * (1 - intensity * 0.5) + halo * intensity, 0, 1);
+}
+
+function emboss(height: Gray, config: { angleDeg?: number, distance?: number, strength?: number } = {}): Gray {
+    let angleDeg = configValue(config, "angleDeg", 45);
+    let distance = max(configValue(config, "distance", 2), 0);
+    let strength = configValue(config, "strength", 1.0);
+    let shifted = directionalBlur(height, angleDeg, distance);
+    return clamp(0.5 + (height - shifted) * strength, 0, 1);
+}
+
+function gammaCorrect(input: any, config: { gamma?: number } = {}): any {
+    let gamma = max(configValue(config, "gamma", 1.0), 0.0001);
+    return levels(input, 0, 1, gamma, 0, 1);
+}
+
+function saturation(input: RGB, config: { amount?: number } = {}): RGB {
+    let amount = max(configValue(config, "amount", 1.0), 0);
+    return hsl(input, 0, amount, 0);
+}
+
+function vignette(input: any, config: { strength?: number, radius?: number, softness?: number } = {}): any {
+    let strength = clamp(configValue(config, "strength", 0.7), 0, 1);
+    let radius = clamp(configValue(config, "radius", 0.55), 0, 1);
+    let softness = max(configValue(config, "softness", 0.35), 0.0001);
+    let mask = Pixel((u: number, v: number) => {
+        let dx = u - 0.5;
+        let dy = v - 0.5;
+        let distance = sqrt(dx * dx + dy * dy) * 2;
+        return smoothstep(radius - softness, radius + softness, distance) * strength;
+    });
+    return blend(input, gray(0), mask);
+}
+
+// ---------------------------------------------------------------------------
+// More generators, distortion filters, and full PBR material recipes.
+// ---------------------------------------------------------------------------
+
+function truchetTiles(config: { tiles?: number, width?: number, seed?: number, softness?: number } = {}): Gray {
+    let tiles = max(2, floor(configValue(config, "tiles", 6)));
+    let width = max(configValue(config, "width", 0.08), 0.001);
+    let seed = configValue(config, "seed", 211);
+    let softness = max(configValue(config, "softness", 0.01), 0.0001);
+
+    return Pixel((u: number, v: number) => {
+        let gx = u * tiles;
+        let gy = v * tiles;
+        let cellX = mod(floor(gx), tiles);
+        let cellY = mod(floor(gy), tiles);
+        let localX = fract(gx);
+        let localY = fract(gy);
+        let flip = step(0.5, fract(sin(cellX * 127.1 + cellY * 311.7 + seed) * 43758.5453));
+        let arcY = localY * (1 - flip) + (1 - localY) * flip;
+        let d1 = sqrt(localX * localX + arcY * arcY);
+        let d2 = sqrt((1 - localX) * (1 - localX) + (1 - arcY) * (1 - arcY));
+        let edge = min(abs(d1 - 0.5), abs(d2 - 0.5));
+        let halfWidth = width * 0.5;
+        return 1 - smoothstep(halfWidth, halfWidth + softness, edge);
+    });
+}
+
+function splatter(config: { count?: number, radius?: number, softness?: number, sizeRandom?: number, positionRandom?: number, seed?: number } = {}): Gray {
+    let count = max(2, floor(configValue(config, "count", 8)));
+    let radius = clamp(configValue(config, "radius", 0.22), 0.01, 0.9);
+    let softness = max(configValue(config, "softness", 0.025), 0.0001);
+    let sizeRandom = clamp(configValue(config, "sizeRandom", 0.55), 0, 1);
+    let positionRandom = clamp(configValue(config, "positionRandom", 0.7), 0, 1);
+    let seed = configValue(config, "seed", 223);
+
+    return tileSampler(circle({ radius: radius, softness: softness }), count, count, seed, sizeRandom, 1, positionRandom, 1.35, 0, 1);
+}
+
+function marble(config: { scale?: number, veinsU?: number, veinsV?: number, distortion?: number, seed?: number } = {}): Gray {
+    let scale = max(2, floor(configValue(config, "scale", 5)));
+    let veinsU = max(1, floor(configValue(config, "veinsU", 3)));
+    let veinsV = max(0, floor(configValue(config, "veinsV", 2)));
+    let distortion = clamp(configValue(config, "distortion", 0.18), 0, 0.8);
+    let seed = configValue(config, "seed", 241);
+
+    let veins = Pixel((u: number, v: number) => {
+        let phase = (u * veinsU + v * veinsV) * TAU
+            + sin(v * TAU * 2 + u * TAU * 3) * 1.35
+            + sin(u * TAU * 5 - v * TAU * 4) * 0.35;
+        return 0.5 + 0.5 * cos(phase);
+    });
+    let clouds = fbm(scale, 4, 0.55, 2, seed);
+    let warped = warp(veins, clouds, distortion);
+    return levels(warped, 0.14, 0.86, 1, 0, 1);
+}
+
+function ripple(input: any, config: { cyclesU?: number, cyclesV?: number, amplitude?: number, seed?: number } = {}): any {
+    let cyclesU = max(1, floor(configValue(config, "cyclesU", 4)));
+    let cyclesV = max(1, floor(configValue(config, "cyclesV", 4)));
+    let amplitude = clamp(configValue(config, "amplitude", 0.04), 0, 0.4);
+    let seed = configValue(config, "seed", 227);
+
+    let vectorMap = shaderRGB((u: number, v: number) => {
+        let offsetX = sin(v * TAU * cyclesV + seed) * amplitude;
+        let offsetY = cos(u * TAU * cyclesU + seed * 0.7) * amplitude;
+        return rgb(clamp(0.5 + offsetX, 0, 1), clamp(0.5 + offsetY, 0, 1), 0.5);
+    });
+    return vectorWarp(input, vectorMap, 1);
+}
+
+function radialBlur(input: any, config: { samples?: number, intensity?: number, centerX?: number, centerY?: number } = {}): any {
+    let samples = max(1, floor(configValue(config, "samples", 8)));
+    let intensity = max(configValue(config, "intensity", 0.08), 0);
+    let centerX = configValue(config, "centerX", 0.5);
+    let centerY = configValue(config, "centerY", 0.5);
+
+    let slopeMap = Pixel((u: number, v: number) => {
+        let dx = u - centerX;
+        let dy = v - centerY;
+        return clamp(sqrt(dx * dx + dy * dy) * 2, 0, 1);
+    });
+    return slopeBlur(input, slopeMap, samples, intensity, "blur");
+}
+
+function brickMaterial(config: { columns?: number, rows?: number, joint?: number, bevel?: number, offset?: number, roughness?: number, normalStrength?: number, seed?: number } = {}): Material {
+    let columns = max(1, floor(configValue(config, "columns", 6)));
+    let rows = max(1, floor(configValue(config, "rows", 4)));
+    let joint = clamp(configValue(config, "joint", 0.035), 0.001, 0.4);
+    let bevel = clamp(configValue(config, "bevel", 0.08), 0.001, 0.4);
+    let offset = configValue(config, "offset", 0.5);
+    let roughnessBase = clamp(configValue(config, "roughness", 0.76), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 4.0), 0);
+    let seed = configValue(config, "seed", 11);
+
+    let mask = masonry({ columns: columns, rows: rows, joint: joint, bevel: bevel, offset: offset, seed: seed });
+    let grain = perlin(max(4, columns * 3), 4, 0.5, 2, seed + 26);
+    let height = clamp(mask * 0.82 + grain * 0.18, 0, 1);
+    let baseColor = gradientMap(height, [
+        [0, pixel(0.16, 0.055, 0.025)],
+        [0.25, pixel(0.34, 0.105, 0.045)],
+        [1, pixel(0.68, 0.29, 0.12)]
+    ]);
+    let roughness = clamp(roughnessBase + (grain - 0.5) * 0.24, 0, 1);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(0),
+        ambientOcclusion: aoFromHeight(height, 5, 1.2)
+    });
+}
+
+function concreteMaterial(config: { scale?: number, detail?: number, roughness?: number, normalStrength?: number, seed?: number } = {}): Material {
+    let scale = max(2, floor(configValue(config, "scale", 7)));
+    let detail = clamp(configValue(config, "detail", 0.35), 0, 1);
+    let roughnessBase = clamp(configValue(config, "roughness", 0.82), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 3.0), 0);
+    let seed = configValue(config, "seed", 37);
+
+    let height = concrete({ scale: scale, detail: detail, seed: seed });
+    let fine = perlin(max(4, scale * 4), 4, 0.48, 2, seed + 19);
+    let baseColor = gradientMap(clamp(height * 0.75 + fine * 0.25, 0, 1), [
+        [0, pixel(0.22, 0.22, 0.21)],
+        [0.5, pixel(0.43, 0.43, 0.41)],
+        [1, pixel(0.66, 0.65, 0.62)]
+    ]);
+    let roughness = clamp(roughnessBase + (fine - 0.5) * 0.2, 0, 1);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(0),
+        ambientOcclusion: aoFromHeight(height, 4, 0.9)
+    });
+}
+
+function metalMaterial(config: { scale?: number, cyclesU?: number, cyclesV?: number, roughness?: number, metallic?: number, normalStrength?: number, seed?: number } = {}): Material {
+    let scale = max(2, floor(configValue(config, "scale", 7)));
+    let cyclesU = max(2, floor(configValue(config, "cyclesU", 32)));
+    let cyclesV = max(1, floor(configValue(config, "cyclesV", 6)));
+    let roughnessBase = clamp(configValue(config, "roughness", 0.34), 0, 1);
+    let metallic = clamp(configValue(config, "metallic", 0.92), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 4.0), 0);
+    let seed = configValue(config, "seed", 23);
+
+    let brushed = periodicStripes({ cyclesU: cyclesU, cyclesV: cyclesV, duty: 0.14 });
+    let variation = perlin(scale, 3, 0.55, 2, seed);
+    let warped = warp(brushed, variation, 0.018);
+    let height = clamp(0.48 + warped * 0.18 + variation * 0.08, 0, 1);
+    let baseColor = gradientMap(variation, [
+        [0, pixel(0.19, 0.23, 0.27)],
+        [0.55, pixel(0.42, 0.46, 0.5)],
+        [1, pixel(0.68, 0.71, 0.74)]
+    ]);
+    let roughness = clamp(roughnessBase + variation * 0.34 + warped * 0.2, 0.05, 0.95);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(metallic),
+        ambientOcclusion: aoFromHeight(height, 3, 0.7)
+    });
+}
+
+function marbleMaterial(config: { scale?: number, veinsU?: number, veinsV?: number, distortion?: number, roughness?: number, normalStrength?: number, seed?: number } = {}): Material {
+    let scale = max(2, floor(configValue(config, "scale", 5)));
+    let veinsU = max(1, floor(configValue(config, "veinsU", 3)));
+    let veinsV = max(0, floor(configValue(config, "veinsV", 2)));
+    let distortion = clamp(configValue(config, "distortion", 0.18), 0, 0.8);
+    let roughnessBase = clamp(configValue(config, "roughness", 0.28), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 1.6), 0);
+    let seed = configValue(config, "seed", 241);
+
+    let veins = marble({ scale: scale, veinsU: veinsU, veinsV: veinsV, distortion: distortion, seed: seed });
+    let grain = fbm(scale * 3, 4, 0.52, 2, seed + 17);
+    let height = clamp(0.45 + (veins - 0.5) * 0.22 + (grain - 0.5) * 0.06, 0, 1);
+    let baseColor = gradientMap(clamp(veins * 0.86 + grain * 0.14, 0, 1), [
+        [0, pixel(0.12, 0.13, 0.15)],
+        [0.35, pixel(0.32, 0.33, 0.34)],
+        [0.7, pixel(0.68, 0.67, 0.64)],
+        [1, pixel(0.92, 0.91, 0.87)]
+    ]);
+    let roughness = clamp(roughnessBase + (1 - veins) * 0.16 + (grain - 0.5) * 0.08, 0.05, 0.95);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(0),
+        ambientOcclusion: aoFromHeight(height, 3, 0.55)
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Utility math, extra pattern generators, color adjustments, and material
+// recipes. Controls remain grouped in one typed config object.
+// ---------------------------------------------------------------------------
+
+function remap(value: number, inMin: number, inMax: number, outMin: number, outMax: number): number {
+    let span = inMax - inMin;
+    if (abs(span) < 0.000001) return outMin;
+    let t = clamp((value - inMin) / span, 0, 1);
+    return outMin + (outMax - outMin) * t;
+}
+
+function hash(value: number, seed: number = 0): number {
+    return fract(sin(value * 127.1 + seed * 311.7) * 43758.5453);
+}
+
+function grid(config: { cellsU?: number, cellsV?: number, thickness?: number, softness?: number, offsetU?: number, offsetV?: number } = {}): Gray {
+    let cellsU = max(1, floor(configValue(config, "cellsU", 8)));
+    let cellsV = max(1, floor(configValue(config, "cellsV", 8)));
+    let thickness = clamp(configValue(config, "thickness", 0.04), 0.001, 0.9);
+    let softness = max(configValue(config, "softness", 0.01), 0.0001);
+    let offsetU = configValue(config, "offsetU", 0);
+    let offsetV = configValue(config, "offsetV", 0);
+
+    return tileablePixel((u: number, v: number) => {
+        let x = fract(u * cellsU + offsetU);
+        let y = fract(v * cellsV + offsetV);
+        let dx = min(x, 1 - x);
+        let dy = min(y, 1 - y);
+        let halfWidth = thickness * 0.5;
+        let lineU = 1 - smoothstep(halfWidth, halfWidth + softness, dx);
+        let lineV = 1 - smoothstep(halfWidth, halfWidth + softness, dy);
+        return max(lineU, lineV);
+    });
+}
+
+function dots(config: { columns?: number, rows?: number, radius?: number, softness?: number, stagger?: number } = {}): Gray {
+    let columns = max(1, floor(configValue(config, "columns", 8)));
+    let rows = max(1, floor(configValue(config, "rows", 8)));
+    let radius = clamp(configValue(config, "radius", 0.28), 0.02, 0.7);
+    let softness = max(configValue(config, "softness", 0.025), 0.0001);
+    let stagger = clamp(configValue(config, "stagger", 0), 0, 1);
+    if (stagger > 0) {
+        // Odd row counts would break the half-cell stagger across the V seam.
+        rows = max(2, floor(rows / 2) * 2);
+    }
+
+    return tileablePixel((u: number, v: number) => {
+        let row = floor(v * rows);
+        let shift = mod(row, 2) * stagger * 0.5;
+        let dx = fract(u * columns + shift) - 0.5;
+        let dy = fract(v * rows) - 0.5;
+        let distance = sqrt(dx * dx + dy * dy);
+        return 1 - smoothstep(radius - softness, radius + softness, distance);
+    });
+}
+
+function diamondGrid(config: { tiles?: number, width?: number, softness?: number } = {}): Gray {
+    let tiles = max(1, floor(configValue(config, "tiles", 6)));
+    let width = clamp(configValue(config, "width", 0.05), 0.001, 0.8);
+    let softness = max(configValue(config, "softness", 0.01), 0.0001);
+    let halfWidth = width * 0.5;
+
+    return tileablePixel((u: number, v: number) => {
+        let a = fract((u + v) * tiles);
+        let b = fract((u - v) * tiles);
+        let da = min(a, 1 - a);
+        let db = min(b, 1 - b);
+        let lineA = 1 - smoothstep(halfWidth, halfWidth + softness, da);
+        let lineB = 1 - smoothstep(halfWidth, halfWidth + softness, db);
+        return max(lineA, lineB);
+    });
+}
+
+function brickPattern(config: { columns?: number, rows?: number, mortar?: number, mortarY?: number, bevel?: number, offset?: number, seed?: number } = {}): Gray {
+    let columns = max(1, floor(configValue(config, "columns", 6)));
+    let rows = max(1, floor(configValue(config, "rows", 4)));
+    let mortar = clamp(configValue(config, "mortar", 0.035), 0.001, 0.3);
+    let mortarY = clamp(configValue(config, "mortarY", mortar), 0.001, 0.3);
+    let bevel = clamp(configValue(config, "bevel", 0.06), 0.001, 0.3);
+    let offset = configValue(config, "offset", 0.5);
+    let seed = configValue(config, "seed", 11);
+    return brick(columns, rows, mortar, mortarY, bevel, offset, seed);
+}
+
+function radialBurst(config: { rays?: number, innerRadius?: number, outerRadius?: number, twist?: number, softness?: number } = {}): Gray {
+    let rays = max(2, floor(configValue(config, "rays", 12)));
+    let innerRadius = clamp(configValue(config, "innerRadius", 0.06), 0, 0.9);
+    let outerRadius = clamp(configValue(config, "outerRadius", 0.5), innerRadius + 0.01, 1);
+    let twist = configValue(config, "twist", 0.35);
+    let softness = max(configValue(config, "softness", 0.18), 0.001);
+
+    return Pixel((u: number, v: number) => {
+        let dx = u - 0.5;
+        let dy = v - 0.5;
+        let radius = sqrt(dx * dx + dy * dy) * 2;
+        let angle = atan2(dy, dx);
+        let pattern = 0.5 + 0.5 * cos(angle * rays + radius * twist * TAU);
+        let ray = smoothstep(0.5 - softness, 0.5 + softness, pattern);
+        let inner = smoothstep(innerRadius, innerRadius + 0.05, radius);
+        let outer = 1 - smoothstep(outerRadius - 0.05, outerRadius, radius);
+        return clamp(ray * inner * outer, 0, 1);
+    });
+}
+
+function warpedNoise(config: { scale?: number, warpScale?: number, strength?: number, octaves?: number, roughness?: number, seed?: number } = {}): Gray {
+    let scale = max(2, floor(configValue(config, "scale", 5)));
+    let warpScale = max(2, floor(configValue(config, "warpScale", scale * 2)));
+    let strength = clamp(configValue(config, "strength", 0.12), 0, 0.6);
+    let octaves = max(1, floor(configValue(config, "octaves", 5)));
+    let roughness = clamp(configValue(config, "roughness", 0.55), 0, 0.95);
+    let seed = configValue(config, "seed", 271);
+
+    let base = fbm(scale, octaves, roughness, 2, seed);
+    let flow = fbm(warpScale, 3, 0.5, 2, seed + 31);
+    let warped = warp(base, flow, strength);
+    return levels(warped, 0.12, 0.88, 1, 0, 1);
+}
+
+function stretchedNoise(config: { scale?: number, repeatU?: number, repeatV?: number, octaves?: number, roughness?: number, seed?: number } = {}): Gray {
+    let scale = max(2, floor(configValue(config, "scale", 6)));
+    let repeatU = max(1, configValue(config, "repeatU", 4));
+    let repeatV = max(1, configValue(config, "repeatV", 1));
+    let octaves = max(1, floor(configValue(config, "octaves", 5)));
+    let roughness = clamp(configValue(config, "roughness", 0.55), 0, 0.95);
+    let seed = configValue(config, "seed", 283);
+
+    let field = fbm(scale, octaves, roughness, 2, seed);
+    let stretched = transform2D(field, repeatU, repeatV, 0, 0, 0);
+    return levels(stretched, 0.14, 0.86, 1, 0, 1);
+}
+
+function brightness(input: any, config: { amount?: number } = {}): any {
+    let amount = clamp(configValue(config, "amount", 0), -1, 1);
+    if (amount >= 0) return blend(input, gray(1), amount, "screen");
+    return blend(input, gray(0), -amount, "normal");
+}
+
+function contrastColor(input: RGB, config: { amount?: number, pivot?: number } = {}): RGB {
+    let amount = clamp(configValue(config, "amount", 1.25), 0.01, 4);
+    let pivot = clamp(configValue(config, "pivot", 0.5), 0.05, 0.95);
+    let inMin = pivot - 0.5 / amount;
+    let inMax = pivot + 0.5 / amount;
+    return levels(input, inMin, inMax, 1, 0, 1);
+}
+
+function hueShift(input: RGB, config: { degrees?: number } = {}): RGB {
+    let degrees = configValue(config, "degrees", 30);
+    return hsl(input, degrees, 1, 0);
+}
+
+function colorOverlay(input: any, color: any, config: { opacity?: number, mode?: string } = {}): any {
+    let opacity = clamp(configValue(config, "opacity", 0.5), 0, 1);
+    let mode = configValue(config, "mode", "normal");
+    return blend(input, color, opacity, mode);
+}
+
+function colorize(input: Gray, config: { shadows?: any, midtones?: any, highlights?: any, midpoint?: number, gamma?: number } = {}): RGBA {
+    let shadows = configValue(config, "shadows", pixel(0.04, 0.06, 0.12));
+    let midtones = configValue(config, "midtones", pixel(0.36, 0.22, 0.16));
+    let highlights = configValue(config, "highlights", pixel(0.96, 0.86, 0.62));
+    let midpoint = clamp(configValue(config, "midpoint", 0.5), 0.05, 0.95);
+    let gamma = max(configValue(config, "gamma", 1.0), 0.0001);
+    let graded = levels(input, 0, 1, gamma, 0, 1);
+    return gradientMap(graded, [
+        [0, shadows],
+        [midpoint, midtones],
+        [1, highlights]
+    ]);
+}
+
+function colorTemperature(input: RGB, config: { temperature?: number, strength?: number } = {}): RGB {
+    let temperature = clamp(configValue(config, "temperature", 0), -1, 1);
+    let strength = clamp(configValue(config, "strength", 0.35), 0, 1);
+    let mix = temperature * 0.5 + 0.5;
+    let tint = lerp(rgb(0.42, 0.68, 1), rgb(1, 0.68, 0.36), mix);
+    return blend(input, tint, strength, "softLight");
+}
+
+function softFocus(input: any, config: { radius?: number, amount?: number } = {}): any {
+    let radius = max(configValue(config, "radius", 6), 0);
+    let amount = clamp(configValue(config, "amount", 0.4), 0, 1);
+    if (amount <= 0) return input;
+    return blend(input, blur(input, radius), amount, "screen");
+}
+
+function woodMaterial(config: { boardsX?: number, boardsY?: number, fibers?: number, roughness?: number, normalStrength?: number, seed?: number } = {}): Material {
+    let boardsX = max(1, floor(configValue(config, "boardsX", 4)));
+    let boardsY = max(1, floor(configValue(config, "boardsY", 12)));
+    let fibers = max(2, floor(configValue(config, "fibers", 6)));
+    let roughnessBase = clamp(configValue(config, "roughness", 0.68), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 2.0), 0);
+    let seed = configValue(config, "seed", 19);
+
+    let grain = woodGrain({ boardsX: boardsX, boardsY: boardsY, fibers: fibers, seed: seed });
+    let height = clamp(0.42 + (grain - 0.5) * 0.4, 0, 1);
+    let baseColor = gradientMap(grain, [
+        [0, pixel(0.14, 0.055, 0.022)],
+        [0.35, pixel(0.32, 0.16, 0.07)],
+        [0.7, pixel(0.55, 0.34, 0.17)],
+        [1, pixel(0.72, 0.51, 0.3)]
+    ]);
+    let roughness = clamp(roughnessBase + (0.5 - grain) * 0.16, 0.3, 0.95);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(0),
+        ambientOcclusion: aoFromHeight(height, 3, 0.6)
+    });
+}
+
+function fabricMaterial(config: { columns?: number, rows?: number, threadWidth?: number, softness?: number, colorA?: any, colorB?: any, roughness?: number, normalStrength?: number, seed?: number } = {}): Material {
+    let columns = max(2, floor(configValue(config, "columns", 12)));
+    let rows = max(2, floor(configValue(config, "rows", 12)));
+    let threadWidth = clamp(configValue(config, "threadWidth", 0.42), 0.08, 0.9);
+    let softness = max(configValue(config, "softness", 0.06), 0.0001);
+    let colorA = configValue(config, "colorA", pixel(0.12, 0.15, 0.22));
+    let colorB = configValue(config, "colorB", pixel(0.42, 0.48, 0.58));
+    let roughnessBase = clamp(configValue(config, "roughness", 0.86), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 2.4), 0);
+    let seed = configValue(config, "seed", 67);
+
+    let woven = weave({ columns: columns, rows: rows, threadWidth: threadWidth, softness: softness });
+    let fuzz = fbm(max(4, columns), 4, 0.52, 2, seed);
+    let height = clamp(woven * 0.86 + fuzz * 0.14, 0, 1);
+    let baseColor = gradientMap(height, [
+        [0, colorA],
+        [1, colorB]
+    ]);
+    let roughness = clamp(roughnessBase + (fuzz - 0.5) * 0.1, 0.4, 1);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(0),
+        ambientOcclusion: aoFromHeight(height, 3, 0.65)
+    });
+}
+
+function goldMaterial(config: { scale?: number, roughness?: number, metallic?: number, normalStrength?: number, seed?: number } = {}): Material {
+    let scale = max(2, floor(configValue(config, "scale", 6)));
+    let roughnessBase = clamp(configValue(config, "roughness", 0.28), 0, 1);
+    let metallic = clamp(configValue(config, "metallic", 0.95), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 2.0), 0);
+    let seed = configValue(config, "seed", 311);
+
+    let brushed = stretchedNoise({ scale: scale, repeatU: 1, repeatV: 8, octaves: 4, roughness: 0.5, seed: seed });
+    let scratchesMap = directionalScratches({ count: max(8, scale * 2), width: 0.025, directionU: 1, directionV: 0, seed: seed + 17 });
+    let variation = fbm(scale, 3, 0.5, 2, seed + 29);
+    let tone = clamp(0.55 + (brushed - 0.5) * 0.36 + (variation - 0.5) * 0.18, 0, 1);
+    let height = clamp(0.5 + (brushed - 0.5) * 0.08 + scratchesMap * 0.06, 0, 1);
+    let baseColor = gradientMap(tone, [
+        [0, pixel(0.45, 0.27, 0.06)],
+        [0.45, pixel(0.85, 0.58, 0.16)],
+        [0.75, pixel(1.0, 0.82, 0.38)],
+        [1, pixel(1.0, 0.93, 0.66)]
+    ]);
+    let roughness = clamp(roughnessBase + (1 - brushed) * 0.18 + scratchesMap * 0.12, 0.05, 0.95);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(metallic),
+        ambientOcclusion: aoFromHeight(height, 3, 0.55)
+    });
+}
+
+function stoneMaterial(config: { scale?: number, gap?: number, bevel?: number, roughness?: number, normalStrength?: number, seed?: number } = {}): Material {
+    let scale = max(2, floor(configValue(config, "scale", 11)));
+    let gap = clamp(configValue(config, "gap", 0.06), 0.005, 0.4);
+    let bevel = clamp(configValue(config, "bevel", 0.035), 0.001, 0.3);
+    let roughnessBase = clamp(configValue(config, "roughness", 0.8), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 3.2), 0);
+    let seed = configValue(config, "seed", 17);
+
+    let mask = stoneTiles({ scale: scale, gap: gap, bevel: bevel, seed: seed });
+    let detail = fbm(scale * 3, 4, 0.54, 2, seed + 19);
+    let height = clamp(mask * 0.82 + detail * 0.18, 0, 1);
+    let baseColor = gradientMap(height, [
+        [0, pixel(0.13, 0.13, 0.12)],
+        [0.35, pixel(0.3, 0.29, 0.27)],
+        [0.7, pixel(0.52, 0.5, 0.46)],
+        [1, pixel(0.72, 0.69, 0.64)]
+    ]);
+    let roughness = clamp(roughnessBase + (1 - mask) * 0.14 + (detail - 0.5) * 0.16, 0.25, 1);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(0),
+        ambientOcclusion: aoFromHeight(height, 4, 0.8)
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Second expansion: lattice patterns, grading/transform filters, and more PBR
+// recipes. All generators and filters keep the typed config-object convention.
+// ---------------------------------------------------------------------------
+
+function wrap(value: number, min: number, max: number): number {
+    let span = max - min;
+    if (abs(span) < 0.000001) return min;
+    return min + mod(value - min, span);
+}
+
+function pingPong(value: number, length: number): number {
+    let span = abs(length);
+    if (span < 0.000001) return 0;
+    let cycle = mod(value, span * 2);
+    return span - abs(cycle - span);
+}
+
+function randomRange(seed: number, min: number, max: number): number {
+    return min + (max - min) * hash(seed, 19);
+}
+
+function chevron(config: { columns?: number, rows?: number, width?: number, softness?: number } = {}): Gray {
+    let columns = max(1, floor(configValue(config, "columns", 4)));
+    let rows = max(1, floor(configValue(config, "rows", 8)));
+    let width = clamp(configValue(config, "width", 0.12), 0.001, 0.9);
+    let softness = max(configValue(config, "softness", 0.01), 0.0001);
+    let halfWidth = width * 0.5;
+
+    return tileablePixel((u: number, v: number) => {
+        let zig = abs(fract(u * columns) - 0.5) * 2;
+        let coordinate = fract(v * rows + zig * 0.5);
+        let distance = min(coordinate, 1 - coordinate);
+        return 1 - smoothstep(halfWidth, halfWidth + softness, distance);
+    });
+}
+
+function scales(config: { columns?: number, rows?: number, radius?: number, softness?: number, stagger?: number } = {}): Gray {
+    let columns = max(1, floor(configValue(config, "columns", 8)));
+    let rows = max(2, floor(configValue(config, "rows", 8) / 2) * 2);
+    let radius = clamp(configValue(config, "radius", 0.5), 0.05, 0.75);
+    let softness = max(configValue(config, "softness", 0.02), 0.0001);
+    let stagger = clamp(configValue(config, "stagger", 1), 0, 1);
+
+    return tileablePixel((u: number, v: number) => {
+        let row = floor(v * rows);
+        let shift = mod(row, 2) * stagger * 0.5;
+        let dx = fract(u * columns + shift) - 0.5;
+        let dy = fract(v * rows) - 0.35;
+        let distance = sqrt(dx * dx + dy * dy);
+        let dome = 1 - smoothstep(radius - softness, radius + softness, distance);
+        let lower = smoothstep(-0.5, -0.2, dy);
+        return clamp(dome * lower, 0, 1);
+    });
+}
+
+function crosses(config: { tiles?: number, width?: number, arm?: number, softness?: number } = {}): Gray {
+    let tiles = max(1, floor(configValue(config, "tiles", 6)));
+    let width = clamp(configValue(config, "width", 0.08), 0.001, 0.8);
+    let arm = clamp(configValue(config, "arm", 0.34), 0.05, 0.5);
+    let softness = max(configValue(config, "softness", 0.01), 0.0001);
+    let halfWidth = width * 0.5;
+
+    return tileablePixel((u: number, v: number) => {
+        let dx = abs(fract(u * tiles) - 0.5);
+        let dy = abs(fract(v * tiles) - 0.5);
+        let barH = (1 - smoothstep(halfWidth, halfWidth + softness, dy))
+            * (1 - smoothstep(arm, arm + softness, dx));
+        let barV = (1 - smoothstep(halfWidth, halfWidth + softness, dx))
+            * (1 - smoothstep(arm, arm + softness, dy));
+        return max(barH, barV);
+    });
+}
+
+function hexTiles(config: { columns?: number, rows?: number, gap?: number, bevel?: number } = {}): Gray {
+    let columns = max(2, floor(configValue(config, "columns", 6)));
+    let rows = max(2, floor(configValue(config, "rows", 8) / 2) * 2);
+    let gap = clamp(configValue(config, "gap", 0.04), 0.001, 0.25);
+    let bevel = max(configValue(config, "bevel", 0.025), 0.0001);
+    let spacingX = 1.7320508;
+
+    return tileablePixel((u: number, v: number) => {
+        let pX = u * columns * spacingX;
+        let pY = v * rows;
+        let baseX = floor(pX / spacingX);
+        let baseY = floor(pY);
+        let bestX = 0;
+        let bestY = 0;
+        let bestDistance = 999999;
+        for (let i = -1; i <= 1; i += 1) {
+            for (let j = -1; j <= 1; j += 1) {
+                let bx = (baseX + i) * spacingX;
+                let by = baseY + j;
+                let bdx = pX - bx;
+                let bdy = pY - by;
+                let bd = bdx * bdx + bdy * bdy;
+                if (bd < bestDistance) {
+                    bestDistance = bd;
+                    bestX = bdx;
+                    bestY = bdy;
+                }
+                let ax = (baseX + i + 0.5) * spacingX;
+                let ay = baseY + j + 0.5;
+                let adx = pX - ax;
+                let ady = pY - ay;
+                let ad = adx * adx + ady * ady;
+                if (ad < bestDistance) {
+                    bestDistance = ad;
+                    bestX = adx;
+                    bestY = ady;
+                }
+            }
+        }
+        let distance = max(abs(bestX) * 0.8660254 + abs(bestY) * 0.5, abs(bestY));
+        return 1 - smoothstep(0.5 - gap, 0.5 - gap + bevel, distance);
+    });
+}
+
+function waveLines(config: { cyclesU?: number, cyclesV?: number, amplitude?: number, duty?: number, softness?: number } = {}): Gray {
+    let cyclesU = max(1, floor(configValue(config, "cyclesU", 4)));
+    let cyclesV = max(1, floor(configValue(config, "cyclesV", 8)));
+    let amplitude = clamp(configValue(config, "amplitude", 0.06), 0, 0.35);
+    let duty = clamp(configValue(config, "duty", 0.45), 0.01, 0.95);
+    let softness = max(configValue(config, "softness", 0.04), 0.0001);
+    let halfDuty = duty * 0.5;
+
+    return tileablePixel((u: number, v: number) => {
+        let wave = v + sin(u * TAU * cyclesU) * amplitude
+            + sin(u * TAU * cyclesU * 2 + 1.3) * amplitude * 0.25;
+        let band = fract(wave * cyclesV);
+        let centered = abs(band - 0.5);
+        return 1 - smoothstep(halfDuty - softness, halfDuty + softness, centered);
+    });
+}
+
+function solarize(input: any, config: { threshold?: number, amount?: number } = {}): any {
+    let thresholdValue = clamp(configValue(config, "threshold", 0.5), 0, 1);
+    let amount = clamp(configValue(config, "amount", 1), 0, 1);
+    let mask = threshold(toGray(input), thresholdValue) * amount;
+    return blend(input, invert(input), mask, "normal");
+}
+
+function duotone(input: Gray, config: { dark?: any, light?: any, gamma?: number } = {}): RGBA {
+    let dark = configValue(config, "dark", pixel(0.06, 0.08, 0.16));
+    let light = configValue(config, "light", pixel(0.96, 0.82, 0.5));
+    let gamma = max(configValue(config, "gamma", 1.0), 0.0001);
+    let graded = levels(input, 0, 1, gamma, 0, 1);
+    return gradientMap(graded, [
+        [0, dark],
+        [1, light]
+    ]);
+}
+
+function sepia(input: RGB, config: { amount?: number } = {}): RGB {
+    let amount = clamp(configValue(config, "amount", 1), 0, 1);
+    let toned = channelMixer(input,
+        [0.393, 0.769, 0.189],
+        [0.349, 0.686, 0.168],
+        [0.272, 0.534, 0.131],
+        false);
+    return blend(input, toned, amount, "normal");
+}
+
+function monochrome(input: RGB, config: { amount?: number } = {}): RGB {
+    let amount = clamp(configValue(config, "amount", 1), 0, 1);
+    let mono = channelMixer(input,
+        [0.299, 0.587, 0.114],
+        [0.299, 0.587, 0.114],
+        [0.299, 0.587, 0.114],
+        true);
+    return blend(input, mono, amount, "normal");
+}
+
+function pinch(input: any, config: { strength?: number, radius?: number, centerX?: number, centerY?: number } = {}): any {
+    let strength = clamp(configValue(config, "strength", 0.35), -0.9, 0.9);
+    let radius = max(configValue(config, "radius", 0.45), 0.001);
+    let centerX = configValue(config, "centerX", 0.5);
+    let centerY = configValue(config, "centerY", 0.5);
+
+    let vectorMap = shaderRGB((u: number, v: number) => {
+        let dx = u - centerX;
+        let dy = v - centerY;
+        let distance = sqrt(dx * dx + dy * dy);
+        let falloff = 1 - smoothstep(0, radius, distance);
+        let offsetX = clamp(0.5 - dx * strength * falloff, 0, 1);
+        let offsetY = clamp(0.5 - dy * strength * falloff, 0, 1);
+        return rgb(offsetX, offsetY, 0.5);
+    });
+    return vectorWarp(input, vectorMap, 1);
+}
+
+function rotate(input: any, config: { degrees?: number, scale?: number } = {}): any {
+    let degrees = configValue(config, "degrees", 45);
+    let scale = max(configValue(config, "scale", 1), 0.0001);
+    return transform2D(input, scale, scale, 0, 0, degrees);
+}
+
+function translate(input: any, config: { offsetX?: number, offsetY?: number } = {}): any {
+    let offsetX = configValue(config, "offsetX", 0);
+    let offsetY = configValue(config, "offsetY", 0);
+    return transform2D(input, 1, 1, offsetX, offsetY, 0);
+}
+
+function leatherMaterial(config: { scale?: number, roughness?: number, normalStrength?: number, colorA?: any, colorB?: any, seed?: number } = {}): Material {
+    let scale = max(2, floor(configValue(config, "scale", 6)));
+    let roughnessBase = clamp(configValue(config, "roughness", 0.62), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 2.4), 0);
+    let colorA = configValue(config, "colorA", pixel(0.12, 0.055, 0.03));
+    let colorB = configValue(config, "colorB", pixel(0.46, 0.24, 0.12));
+    let seed = configValue(config, "seed", 401);
+
+    let grain = warpedNoise({ scale: scale, warpScale: scale * 2, strength: 0.09, octaves: 5, roughness: 0.58, seed: seed });
+    let pores = 1 - voronoi(scale * 4, 0.92, "f1", seed + 17);
+    let creases = 1 - voronoi(scale * 2, 0.96, "edge", seed + 31);
+    let height = clamp(grain * 0.56 + pores * 0.18 + creases * 0.26, 0, 1);
+    let baseColor = gradientMap(height, [
+        [0, colorA],
+        [0.55, colorB],
+        [1, pixel(0.62, 0.39, 0.22)]
+    ]);
+    let roughness = clamp(roughnessBase + (1 - grain) * 0.16 + pores * 0.08, 0.25, 1);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(0),
+        ambientOcclusion: aoFromHeight(height, 3, 0.7)
+    });
+}
+
+function ceramicMaterial(config: { scale?: number, roughness?: number, normalStrength?: number, colorA?: any, colorB?: any, seed?: number } = {}): Material {
+    let scale = max(2, floor(configValue(config, "scale", 7)));
+    let roughnessBase = clamp(configValue(config, "roughness", 0.2), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 1.2), 0);
+    let colorA = configValue(config, "colorA", pixel(0.08, 0.24, 0.34));
+    let colorB = configValue(config, "colorB", pixel(0.34, 0.72, 0.76));
+    let seed = configValue(config, "seed", 433);
+
+    let glaze = warpedNoise({ scale: scale, warpScale: scale * 2, strength: 0.04, octaves: 4, roughness: 0.48, seed: seed });
+    let speckle = 1 - voronoi(scale * 4, 0.9, "f1", seed + 19);
+    let height = clamp(0.5 + (glaze - 0.5) * 0.18 + speckle * 0.05, 0, 1);
+    let baseColor = gradientMap(glaze, [
+        [0, colorA],
+        [1, colorB]
+    ]);
+    let roughness = clamp(roughnessBase + (1 - glaze) * 0.12 + speckle * 0.06, 0.04, 0.8);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(0),
+        ambientOcclusion: aoFromHeight(height, 2, 0.4)
+    });
+}
+
+function asphaltMaterial(config: { scale?: number, roughness?: number, normalStrength?: number, seed?: number } = {}): Material {
+    let scale = max(2, floor(configValue(config, "scale", 9)));
+    let roughnessBase = clamp(configValue(config, "roughness", 0.9), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 3.6), 0);
+    let seed = configValue(config, "seed", 457);
+
+    let stones = 1 - voronoi(scale * 3, 0.94, "f1", seed);
+    let grain = fbm(scale * 4, 4, 0.55, 2, seed + 17);
+    let binder = fbm(scale, 3, 0.5, 2, seed + 31);
+    let height = clamp(stones * 0.34 + grain * 0.26 + binder * 0.4, 0, 1);
+    let baseColor = gradientMap(height, [
+        [0, pixel(0.045, 0.045, 0.05)],
+        [0.4, pixel(0.12, 0.12, 0.13)],
+        [0.75, pixel(0.24, 0.235, 0.23)],
+        [1, pixel(0.38, 0.37, 0.35)]
+    ]);
+    let roughness = clamp(roughnessBase + (1 - stones) * 0.08, 0.55, 1);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(0),
+        ambientOcclusion: aoFromHeight(height, 4, 0.9)
+    });
+}
+
+function terrazzoMaterial(config: { scale?: number, density?: number, roughness?: number, normalStrength?: number, seed?: number } = {}): Material {
+    let scale = max(2, floor(configValue(config, "scale", 8)));
+    let density = clamp(configValue(config, "density", 0.5), 0, 1);
+    let roughnessBase = clamp(configValue(config, "roughness", 0.28), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 1.5), 0);
+    let seed = configValue(config, "seed", 479);
+
+    let chips = bwSpots({ scale: scale * 2, coverage: density, seed: seed });
+    let binder = fbm(scale * 3, 4, 0.52, 2, seed + 17);
+    let speckle = 1 - voronoi(scale * 5, 0.92, "f1", seed + 29);
+    let height = clamp(chips * 0.42 + binder * 0.18 + speckle * 0.1 + 0.2, 0, 1);
+    let baseColor = gradientMap(clamp(chips * 0.72 + binder * 0.28, 0, 1), [
+        [0, pixel(0.78, 0.77, 0.73)],
+        [0.35, pixel(0.55, 0.34, 0.3)],
+        [0.6, pixel(0.34, 0.46, 0.42)],
+        [0.82, pixel(0.74, 0.62, 0.36)],
+        [1, pixel(0.93, 0.92, 0.88)]
+    ]);
+    let roughness = clamp(roughnessBase + (binder - 0.5) * 0.14 + (1 - chips) * 0.1, 0.08, 0.85);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: gray(0),
+        ambientOcclusion: aoFromHeight(height, 3, 0.55)
+    });
+}
+
+function copperMaterial(config: { scale?: number, patina?: number, roughness?: number, metallic?: number, normalStrength?: number, seed?: number } = {}): Material {
+    let scale = max(2, floor(configValue(config, "scale", 7)));
+    let patina = clamp(configValue(config, "patina", 0.35), 0, 1);
+    let roughnessBase = clamp(configValue(config, "roughness", 0.3), 0, 1);
+    let metallic = clamp(configValue(config, "metallic", 0.92), 0, 1);
+    let normalStrength = max(configValue(config, "normalStrength", 2.0), 0);
+    let seed = configValue(config, "seed", 503);
+
+    let brushed = stretchedNoise({ scale: scale, repeatU: 1, repeatV: 8, octaves: 4, roughness: 0.5, seed: seed });
+    let patinaMask = rustMask({ scale: scale, coverage: patina, seed: seed + 23 });
+    let height = clamp(0.5 + (brushed - 0.5) * 0.08 + patinaMask * 0.1, 0, 1);
+    let copperColor = gradientMap(brushed, [
+        [0, pixel(0.34, 0.14, 0.07)],
+        [0.5, pixel(0.72, 0.34, 0.14)],
+        [1, pixel(0.96, 0.58, 0.3)]
+    ]);
+    let patinaColor = gradientMap(patinaMask, [
+        [0, pixel(0.16, 0.32, 0.28)],
+        [1, pixel(0.4, 0.7, 0.58)]
+    ]);
+    let baseColor = blend(copperColor, patinaColor, patinaMask, "normal");
+    let roughness = clamp(roughnessBase + (1 - brushed) * 0.16 + patinaMask * 0.28, 0.05, 0.95);
+    let metallicMap = clamp(gray(metallic) * (1 - patinaMask * 0.65), 0, 1);
+    return material({
+        baseColor: baseColor,
+        height: height,
+        normal: normalFromHeight(height, normalStrength),
+        roughness: roughness,
+        metallic: metallicMap,
+        ambientOcclusion: aoFromHeight(height, 3, 0.6)
+    });
+}

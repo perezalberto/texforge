@@ -1,0 +1,40 @@
+// Lattice patterns, grading/transform filters, and additional PBR materials.
+print(wrap(7, 0, 5));
+print(pingPong(7, 4));
+print(randomRange(3, 10, 20));
+
+let chevrons = chevron({ columns: 4, rows: 8, width: 0.14, softness: 0.015 });
+let fishScales = scales({ columns: 8, rows: 8, radius: 0.5, stagger: 1 });
+let crossField = crosses({ tiles: 6, width: 0.08, arm: 0.34 });
+let honeycomb = hexTiles({ columns: 6, rows: 8, gap: 0.04, bevel: 0.03 });
+let waves = waveLines({ cyclesU: 4, cyclesV: 8, amplitude: 0.06, duty: 0.45 });
+
+output(chevrons, { name: "stdlib_chevron", size: 128 });
+output(fishScales, { name: "stdlib_scales", size: 128 });
+output(crossField, { name: "stdlib_crosses", size: 128 });
+output(honeycomb, { name: "stdlib_hex_tiles", size: 128 });
+output(waves, { name: "stdlib_wave_lines", size: 128 });
+
+let base = gradientMap(waves, [
+    [0, rgb(0.08, 0.18, 0.38)],
+    [0.55, rgb(0.52, 0.27, 0.16)],
+    [1, rgb(0.94, 0.8, 0.52)]
+]).toRGB();
+
+output(solarize(base, { threshold: 0.48, amount: 0.85 }), { name: "stdlib_solarize", size: 128 });
+output(duotone(waves, {
+    dark: pixel(0.05, 0.08, 0.18),
+    light: pixel(1.0, 0.78, 0.42),
+    gamma: 1.15
+}), { name: "stdlib_duotone", size: 128 });
+output(sepia(base, { amount: 0.85 }), { name: "stdlib_sepia", size: 128 });
+output(monochrome(base, { amount: 0.75 }), { name: "stdlib_monochrome", size: 128 });
+output(pinch(base, { strength: 0.35, radius: 0.45 }), { name: "stdlib_pinch", size: 128 });
+output(rotate(base, { degrees: 30, scale: 1.05 }), { name: "stdlib_rotate", size: 128 });
+output(translate(base, { offsetX: 0.12, offsetY: 0.08 }), { name: "stdlib_translate", size: 128 });
+
+output(leatherMaterial({ scale: 6, roughness: 0.62, seed: 401 }), { name: "stdlib_leather_material", size: 128 });
+output(ceramicMaterial({ scale: 7, roughness: 0.2, seed: 433 }), { name: "stdlib_ceramic_material", size: 128 });
+output(asphaltMaterial({ scale: 9, roughness: 0.9, seed: 457 }), { name: "stdlib_asphalt_material", size: 128 });
+output(terrazzoMaterial({ scale: 8, density: 0.5, seed: 479 }), { name: "stdlib_terrazzo_material", size: 128 });
+output(copperMaterial({ scale: 7, patina: 0.35, seed: 503 }), { name: "stdlib_copper_material", size: 128 });

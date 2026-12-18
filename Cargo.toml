@@ -1,0 +1,7 @@
+[package]
+name = "texforge"
+version = "0.1.0"
+edition = "2024"
+description = "Code-first procedural material and texture synthesis language"
+
+[dependencies]

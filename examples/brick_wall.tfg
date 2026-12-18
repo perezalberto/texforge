@@ -1,0 +1,23 @@
+// Procedural brick and mortar study inspired by Substance Designer's Brick wall sample.
+let brickMask = masonry({ columns: 7, rows: 4, joint: 0.035, bevel: 0.08, offset: 0.5, seed: 11 });
+let grain = perlin(18, 4, 0.5, 2, 37);
+let height = clamp(brickMask * 0.82 + grain * 0.18, 0, 1);
+let baseColor = gradientMap(height, [
+    [0, rgb(0.16, 0.055, 0.025)],
+    [0.25, rgb(0.34, 0.105, 0.045)],
+    [1, rgb(0.68, 0.29, 0.12)]
+]);
+let roughness = clamp(0.76 + (grain - 0.5) * 0.24, 0, 1);
+let normal = normalFromHeight(height, 4);
+let ao = aoFromHeight(height, 5, 1.3);
+
+let brickMaterial = material({
+    baseColor: baseColor,
+    height: height,
+    normal: normal,
+    roughness: roughness,
+    metallic: gray(0),
+    ambientOcclusion: ao
+});
+
+output(brickMaterial, { name: "brick_wall", size: 256 });

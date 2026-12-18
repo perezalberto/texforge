@@ -1,0 +1,46 @@
+// Utility math, extra patterns, color helpers, and PBR material recipes.
+print(remap(0.25, 0, 1, 10, 20));
+print(hash(7, 3));
+
+let mask = grid({ cellsU: 6, cellsV: 6, thickness: 0.045, softness: 0.01 });
+let dotField = dots({ columns: 9, rows: 8, radius: 0.27, stagger: 1 });
+let diamonds = diamondGrid({ tiles: 6, width: 0.05 });
+let bricks = brickPattern({ columns: 5, rows: 3, mortar: 0.04, bevel: 0.07 });
+let burst = radialBurst({ rays: 14, innerRadius: 0.08, outerRadius: 0.48, twist: 0.4 });
+let warped = warpedNoise({ scale: 5, warpScale: 10, strength: 0.15, seed: 271 });
+let stretched = stretchedNoise({ scale: 6, repeatU: 1, repeatV: 8, seed: 283 });
+
+output(mask, { name: "stdlib_grid", size: 128 });
+output(dotField, { name: "stdlib_dots", size: 128 });
+output(diamonds, { name: "stdlib_diamond_grid", size: 128 });
+output(bricks, { name: "stdlib_brick_pattern", size: 128 });
+output(burst, { name: "stdlib_radial_burst", size: 128 });
+output(warped, { name: "stdlib_warped_noise", size: 128 });
+output(stretched, { name: "stdlib_stretched_noise", size: 128 });
+
+let base = gradientMap(warped, [
+    [0, rgb(0.08, 0.14, 0.34)],
+    [0.5, rgb(0.56, 0.31, 0.17)],
+    [1, rgb(0.96, 0.86, 0.61)]
+]).toRGB();
+
+output(brightness(base, { amount: 0.15 }), { name: "stdlib_brightness", size: 128 });
+output(brightness(base, { amount: -0.2 }), { name: "stdlib_darken", size: 128 });
+output(contrastColor(base, { amount: 1.4, pivot: 0.5 }), { name: "stdlib_contrast_color", size: 128 });
+output(hueShift(base, { degrees: 90 }), { name: "stdlib_hue_shift", size: 128 });
+output(colorOverlay(base, rgb(0.9, 0.2, 0.1), { opacity: 0.35, mode: "softLight" }), { name: "stdlib_color_overlay", size: 128 });
+output(colorize(warped, {
+    shadows: pixel(0.04, 0.08, 0.2),
+    midtones: pixel(0.44, 0.24, 0.12),
+    highlights: pixel(1.0, 0.9, 0.68),
+    midpoint: 0.52,
+    gamma: 1.1
+}), { name: "stdlib_colorize", size: 128 });
+output(colorTemperature(base, { temperature: 0.8, strength: 0.5 }), { name: "stdlib_warm", size: 128 });
+output(colorTemperature(base, { temperature: -0.8, strength: 0.5 }), { name: "stdlib_cool", size: 128 });
+output(softFocus(base, { radius: 4, amount: 0.35 }), { name: "stdlib_soft_focus", size: 128 });
+
+output(woodMaterial({ boardsX: 3, boardsY: 8, fibers: 6, seed: 19 }), { name: "stdlib_wood_material", size: 128 });
+output(fabricMaterial({ columns: 10, rows: 10, threadWidth: 0.42, seed: 67 }), { name: "stdlib_fabric_material", size: 128 });
+output(goldMaterial({ scale: 6, roughness: 0.28, metallic: 0.95, seed: 311 }), { name: "stdlib_gold_material", size: 128 });
+output(stoneMaterial({ scale: 9, gap: 0.06, bevel: 0.04, seed: 17 }), { name: "stdlib_stone_material", size: 128 });

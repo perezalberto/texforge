@@ -1,0 +1,31 @@
+export const defaultSize = 96;
+
+export interface NamedPattern {
+    label: string;
+    describe(): string;
+}
+
+export function radialBands(config: { cycles?: number, softness?: number } = {}): Gray {
+    let cycles = max(1, floor(configValue(config, "cycles", 4)));
+    let softness = max(configValue(config, "softness", 0.08), 0.001);
+    return Pixel((u: number, v: number) => {
+        let dx = u - 0.5;
+        let dy = v - 0.5;
+        let rings = 0.5 + 0.5 * cos(sqrt(dx * dx + dy * dy) * TAU * cycles);
+        return smoothstep(0.5 - softness, 0.5 + softness, rings);
+    });
+}
+
+export class PatternSet implements NamedPattern {
+    label: string;
+    constructor(label: string) {
+        this.label = label;
+    }
+    describe(): string {
+        return "pattern:" + this.label;
+    }
+}
+
+export default function (): string {
+    return "default-pattern-preset";
+}

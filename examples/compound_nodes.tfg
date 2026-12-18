@@ -1,0 +1,25 @@
+// Substance-inspired patterns, with node controls grouped in config objects.
+output(clouds({ scale: 6, octaves: 5, persistence: 0.55, seed: 42 }), { name: "compound_clouds", size: 256 });
+output(fractalSum({ scale: 4, minLevel: 0, maxLevel: 5, roughness: 0.58, contrastAmount: 1.25, opacity: 0.92, seed: 139 }), { name: "compound_fractal_sum", size: 256 });
+output(gaussianSpots({ scale: 10, spotSize: 0.38, seed: 151 }), { name: "compound_gaussian_spots", size: 256 });
+output(grunge({ scale: 8, seed: 73 }), { name: "compound_grunge", size: 256 });
+output(bwSpots({ scale: 11, coverage: 0.47, seed: 103 }), { name: "compound_bw_spots", size: 256 });
+output(dirtNoise({ scale: 7, roughness: 0.58, seed: 117 }), { name: "compound_dirt_noise", size: 256 });
+output(cellsPattern({ scale: 8, cellSize: 0.82, disorder: 0.58, seed: 131 }), { name: "compound_cells_pattern", size: 256 });
+output(grungeSpots({ scale: 12, coverage: 0.48, seed: 91 }), { name: "compound_grunge_spots", size: 256 });
+output(weave({ columns: 12, rows: 10, threadWidth: 0.42, softness: 0.06 }), { name: "compound_weave", size: 256 });
+output(woodGrain({ boardsX: 4, boardsY: 12, fibers: 6, seed: 19 }), { name: "compound_wood_grain", size: 256 });
+output(fibers({ count: 18, softness: 0.12, seed: 7 }), { name: "compound_fibers", size: 256 });
+output(scratches({ count: 10, width: 0.045, seed: 29 }), { name: "compound_scratches", size: 256 });
+output(scratches({ count: 10, width: 0.07, seed: 29, orientationRandom: 0.85, density: 0.78 }), { name: "compound_scratches_configured", size: 256 });
+output(directionalScratches({ count: 18, width: 0.035, directionU: 1, directionV: 2, seed: 47 }), { name: "compound_directional_scratches", size: 256 });
+output(cracks({ scale: 9, width: 0.085, seed: 53 }), { name: "compound_cracks", size: 256 });
+output(grungeScratches({ scale: 8, amount: 0.48, seed: 163 }), { name: "compound_grunge_scratches", size: 256 });
+output(grungeScratches({ scale: 8, amount: 0.48, seed: 163, longCount: 5, fineCount: 18, longWidth: 0.075, fineWidth: 0.03, longOrientationRandom: 0.9, longDensity: 0.62, fractalWeight: 0.8, grungeWeight: 0.35 }), { name: "compound_grunge_scratches_configured", size: 256 });
+output(tileRandom(circle({ radius: 0.34, softness: 0.025 }), { columns: 9, rows: 7, seed: 31, disorder: 0.72 }), { name: "compound_tile_random", size: 256 });
+output(masonry({ columns: 6, rows: 4, joint: 0.035, bevel: 0.06, offset: 0.5, seed: 11 }), { name: "compound_masonry", size: 256 });
+output(stoneTiles({ scale: 11, gap: 0.06, bevel: 0.035, seed: 17 }), { name: "compound_stone_tiles", size: 256 });
+output(concrete({ scale: 7, detail: 0.35, seed: 37 }), { name: "compound_concrete", size: 256 });
+output(waterRipples({ cyclesU: 8, cyclesV: 5, distortion: 0.08, seed: 61 }), { name: "compound_water_ripples", size: 256 });
+output(rustMask({ scale: 8, coverage: 0.54, seed: 89 }), { name: "compound_rust_mask", size: 256 });
+output(rustMaterial({ scale: 8, seed: 89 }), { name: "compound_rust_material", size: 256 });

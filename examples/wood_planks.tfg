@@ -1,0 +1,43 @@
+// Continuous tileable wood grain sampled with per-board variation across the floor.
+let planks = brick(4, 12, 0.012, 0.026, 0.045, 0, 19);
+let colorVariation = perlin(7, 3, 0.52, 2, 71);
+
+// The compound assigns a separate grain field to each board and keeps fibers
+// aligned with the board's long axis; tileSampler rotation would break that.
+let grain = woodGrain({ boardsX: 4, boardsY: 12, fibers: 3, seed: 97 });
+
+let plankVariation = Pixel((u: number, v: number) => {
+    let row = mod(floor(v * 12), 12);
+    let column = mod(floor(u * 4), 4);
+    return fract(sin(column * 127.1 + row * 311.7 + 97) * 24634.6345);
+});
+
+let grainField = clamp(grain * 0.84 + plankVariation * 0.10 + colorVariation * 0.06, 0, 1);
+let height = clamp(
+    planks * (0.28 + grain * 0.13 + colorVariation * 0.06)
+        + (1 - planks) * 0.025,
+    0,
+    1
+);
+let plankColor = gradientMap(grainField, [
+    [0, rgb(0.11, 0.045, 0.016)],
+    [0.2, rgb(0.22, 0.09, 0.028)],
+    [0.42, rgb(0.38, 0.18, 0.065)],
+    [0.66, rgb(0.55, 0.31, 0.12)],
+    [0.84, rgb(0.67, 0.43, 0.20)],
+    [1, rgb(0.76, 0.55, 0.30)]
+]);
+let baseColor = blend(uniformRGB(0.045, 0.022, 0.009), plankColor, planks, "normal");
+let roughness = clamp(0.55 + colorVariation * 0.16 + grain * 0.18 + plankVariation * 0.08, 0.32, 0.94);
+let normal = normalFromHeight(height, 2.3);
+
+let woodMaterial = material({
+    baseColor: baseColor,
+    height: height,
+    normal: normal,
+    roughness: roughness,
+    metallic: gray(0),
+    ambientOcclusion: aoFromHeight(height, 4, 0.8)
+});
+
+output(woodMaterial, { name: "wood_planks", size: 512 });

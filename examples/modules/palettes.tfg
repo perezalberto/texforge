@@ -1,0 +1,12 @@
+export const stops = [
+    [0, pixel(0.04, 0.09, 0.22)],
+    [0.5, pixel(0.05, 0.46, 0.62)],
+    [1, pixel(0.94, 0.88, 0.62)]
+];
+
+export function oceanMap(input: Gray): RGBA {
+    return gradientMap(input, stops);
+}
+
+export { radialBands as rings } from "./patterns.tfg";
+export * from "./patterns.tfg";
